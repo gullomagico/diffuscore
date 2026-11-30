@@ -74,8 +74,8 @@ MainComponent::MainComponent (juce::ApplicationCommandManager& commandManager)
     addAndMakeVisible (overview);
     addAndMakeVisible (timeRuler);
     addAndMakeVisible (lanesView);
-    lanesView.addLane (waveformLane, 1, false);   // a quarter of the height above the Spectrogram
-    lanesView.addLane (spectrogramLane, 3, true); // zoom still waits for the Spectrogram
+    lanesView.addLane (waveformLane, 1);    // a quarter of the height above the Spectrogram
+    lanesView.addLane (spectrogramLane, 3); // the other three quarters
     lanesView.onVisibleRangeChanged = [this]
     {
         timeRuler.setVisibleRange (lanesView.getVisibleRange());

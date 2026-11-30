@@ -22,10 +22,10 @@ LanesView::~LanesView()
         entry.lane->onCanDrawChanged = nullptr;
 }
 
-void LanesView::addLane (Lane& lane, int heightShare, bool makesZoomAvailable)
+void LanesView::addLane (Lane& lane, int heightShare)
 {
     jassert (heightShare > 0);
-    laneList.push_back ({ &lane, heightShare, makesZoomAvailable });
+    laneList.push_back ({ &lane, heightShare });
     addAndMakeVisible (lane);
     lane.onCanDrawChanged = [this] { change ([this] (Lanes&) { updateCanZoom(); }); };
     lane.setVisibleRange (lanes.getVisibleRange());
@@ -91,8 +91,9 @@ void LanesView::change (const std::function<void (Lanes&)>& changeLanes)
 
 void LanesView::updateCanZoom()
 {
+    // As soon as any Lane can draw: the others may still be analysing, each showing its own progress.
     lanes.setZoomAvailable (std::any_of (laneList.begin(), laneList.end(), [] (const LaneInView& entry)
-                                         { return entry.makesZoomAvailable && entry.lane->canDraw(); }));
+                                         { return entry.lane->canDraw(); }));
 }
 
 void LanesView::updateWidths()

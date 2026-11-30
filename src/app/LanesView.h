@@ -10,9 +10,10 @@ namespace diffuscore
     Draws the Playhead across every Lane, and handles the mouse over all of them: a click reports where in the
     Source it landed through onSeek.
 
-    Zoom and scroll become available once a Lane that makes zoom available can draw, starting from the whole Source: Ctrl/Cmd + wheel
-    and pinch zoom around the mouse; horizontal scroll and Shift + wheel move the Visible Range. Until then,
-    the Playhead and clicks map over the whole Source.
+    Zoom and scroll become available as soon as any Lane can draw (ADR-0007), starting from the whole
+    Source; a Lane still being analysed shows its own progress meanwhile. Ctrl/Cmd + wheel and pinch zoom around
+    the mouse; horizontal scroll and Shift + wheel move the Visible Range. Until then, the Playhead and clicks
+    map over the whole Source.
 
     On Linux, JUCE delivers neither horizontal scroll nor pinch (ADR-0005): there, Ctrl + wheel (or
     Ctrl + two-finger scroll) zooms and Shift + wheel moves; the handlers below still serve macOS and Windows.
@@ -27,10 +28,8 @@ public:
     ~LanesView() override;
 
     /** Adds a Lane below the others, under a thin divider. It must outlive this LanesView.
-        heightShare: its share of the height, relative to the other Lanes' shares.
-        makesZoomAvailable: whether zoom becomes available once this Lane can draw (for now, only the
-        Spectrogram Lane's does, so the deepest Zoom is never reached before the Spectrogram is shown). */
-    void addLane (Lane& lane, int heightShare, bool makesZoomAvailable);
+        heightShare: its share of the height, relative to the other Lanes' shares. */
+    void addLane (Lane& lane, int heightShare);
 
     /** Shows this Source in every Lane, or clears them when nullptr. Each Lane stops its work on the previous
         Source first, so call setSource (nullptr) before destroying the Source shown. */
@@ -95,7 +94,6 @@ private:
     {
         Lane* lane = nullptr;
         int heightShare = 1;
-        bool makesZoomAvailable = false;
     };
 
     Lanes lanes;
