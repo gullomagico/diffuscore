@@ -76,8 +76,17 @@ SourceLoadResult decodeSource (juce::AudioFormatReader& reader,
 {
     const SourceFormat format { (int) reader.numChannels, reader.lengthInSamples, reader.sampleRate };
 
+    DBG ("Loading \"" << fileName << "\" with the " << reader.getFormatName() << " reader: "
+         << format.numChannels << " Channels, " << format.sampleRate << " Hz, "
+         << format.lengthInFrames << " frames per Channel reported by the reader, "
+         << describeBytes (estimatedDecodedBytes (format)) << " once decoded, "
+         << describeBytes (availableRamBytes) << " of RAM available");
+
     if (auto refusal = refusalBeforeDecoding (format, availableRamBytes))
+    {
+        DBG ("Refused \"" << fileName << "\" before decoding: " << *refusal);
         return SourceLoadResult::refused (*refusal);
+    }
 
     auto source = std::make_unique<Source>();
     source->fileName = fileName;
@@ -89,6 +98,7 @@ SourceLoadResult decodeSource (juce::AudioFormatReader& reader,
     }
     catch (const std::bad_alloc&)
     {
+        DBG ("Refused \"" << fileName << "\": allocating " << describeBytes (estimatedDecodedBytes (format)) << " for the samples threw std::bad_alloc");
         return SourceLoadResult::refused (notEnoughMemory (format) + ".");
     }
 
@@ -100,7 +110,15 @@ SourceLoadResult decodeSource (juce::AudioFormatReader& reader,
         const auto frames = std::min (framesPerChunk, totalFrames - frame);
 
         if (! reader.read (&source->samples, frame, frames, frame, true, true))
+        {
+            DBG ("Refused \"" << fileName << "\": the " << reader.getFormatName() << " reader failed to read frames "
+                 << frame << " to " << (frame + frames - 1) << " of the " << totalFrames << " it reported."
+                 << (reader.getFormatName() == "MP3 file"
+                         ? " JUCE estimates the length of an MP3 file without a Xing/Info header from the size of its first frame,"
+                           " so the reported length can exceed the frames the file contains."
+                         : ""));
             return SourceLoadResult::refused ("The audio in this file could not be decoded.");
+        }
 
         if (onProgress && ! onProgress ((double) (frame + frames) / totalFrames))
             return SourceLoadResult::cancelledLoad();
@@ -112,13 +130,18 @@ SourceLoadResult decodeSource (juce::AudioFormatReader& reader,
 SourceLoadResult loadSourceFile (const juce::File& file, juce::uint64 availableRamBytes, const DecodeProgressCallback& onProgress)
 {
     if (file.isDirectory())
+    {
+        DBG ("Refused \"" << file.getFullPathName() << "\": it is a folder");
         return SourceLoadResult::refused ("\"" + file.getFileName() + "\" is a folder, not an audio file.");
+    }
 
     auto stream = std::make_unique<juce::FileInputStream> (file);
 
     if (! file.existsAsFile() || ! stream->openedOk())
     {
         const auto reason = stream->getStatus().getErrorMessage();
+        DBG ("Refused \"" << file.getFullPathName() << "\": the file could not be opened"
+             << (file.existsAsFile() ? "" : " (it does not exist)") << ": " << reason);
         return SourceLoadResult::refused ("The file could not be opened"
                                           + (reason.isNotEmpty() ? ": " + reason : juce::String (".")));
     }
@@ -127,8 +150,12 @@ SourceLoadResult loadSourceFile (const juce::File& file, juce::uint64 availableR
     const std::unique_ptr<juce::AudioFormatReader> reader (formats.createReaderFor (std::move (stream)));
 
     if (reader == nullptr)
+    {
+        DBG ("Refused \"" << file.getFullPathName() << "\": no registered format ("
+             << formats.getWildcardForAllFormats() << ") could create a reader for it");
         return SourceLoadResult::refused ("This is not a supported audio file. DiffuScore opens "
                                           + formats.getWildcardForAllFormats().removeCharacters ("*").replace (";", ", ") + " files.");
+    }
 
     return decodeSource (*reader, file.getFileName(), availableRamBytes, onProgress);
 }
