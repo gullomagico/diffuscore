@@ -10,7 +10,8 @@ add_library(diffuscore_core STATIC
     TimeRuler.cpp
     Transport.cpp
     VisibleRange.cpp
-    Version.cpp)
+    Version.cpp
+    Waveform.cpp)
 
 target_include_directories(diffuscore_core PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR})

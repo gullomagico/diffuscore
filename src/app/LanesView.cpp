@@ -10,19 +10,22 @@ namespace
 // One wheel notch is roughly 0.1 to 0.2 in JUCE's units, depending on the platform.
 constexpr double zoomPerWheelUnit = 2.0; // 2^(wheel * this): about 1.2x to 1.3x per notch
 constexpr double movePerWheelUnit = 0.5; // fraction of the Visible Range's length: about 5 to 10% per notch
+constexpr int dividerHeight = 2;
+const juce::Colour dividerColour { 0xff3a3a44 };
 } // namespace
 
 LanesView::LanesView() = default;
 
 LanesView::~LanesView()
 {
-    for (auto* lane : laneList)
-        lane->onCanDrawChanged = nullptr;
+    for (auto& entry : laneList)
+        entry.lane->onCanDrawChanged = nullptr;
 }
 
-void LanesView::addLane (Lane& lane)
+void LanesView::addLane (Lane& lane, int heightShare, bool makesZoomAvailable)
 {
-    laneList.push_back (&lane);
+    jassert (heightShare > 0);
+    laneList.push_back ({ &lane, heightShare, makesZoomAvailable });
     addAndMakeVisible (lane);
     lane.onCanDrawChanged = [this] { change ([this] (Lanes&) { updateCanZoom(); }); };
     lane.setVisibleRange (lanes.getVisibleRange());
@@ -31,8 +34,8 @@ void LanesView::addLane (Lane& lane)
 
 void LanesView::setSource (const Source* source)
 {
-    for (auto* lane : laneList)
-        lane->setSource (nullptr); // every Lane stops its work on the previous Source before the next starts
+    for (auto& entry : laneList)
+        entry.lane->setSource (nullptr); // every Lane stops its work on the previous Source before the next starts
 
     change ([this, source] (Lanes& shared)
             {
@@ -41,8 +44,8 @@ void LanesView::setSource (const Source* source)
             });
 
     if (source != nullptr)
-        for (auto* lane : laneList)
-            lane->setSource (source);
+        for (auto& entry : laneList)
+            entry.lane->setSource (source);
 }
 
 void LanesView::change (const std::function<void (Lanes&)>& changeLanes)
@@ -55,8 +58,8 @@ void LanesView::change (const std::function<void (Lanes&)>& changeLanes)
     {
         notifiedRange = range;
 
-        for (auto* lane : laneList)
-            lane->setVisibleRange (range);
+        for (auto& entry : laneList)
+            entry.lane->setVisibleRange (range);
 
         if (onVisibleRangeChanged != nullptr)
             onVisibleRangeChanged();
@@ -88,7 +91,8 @@ void LanesView::change (const std::function<void (Lanes&)>& changeLanes)
 
 void LanesView::updateCanZoom()
 {
-    lanes.setZoomAvailable (std::any_of (laneList.begin(), laneList.end(), [] (const Lane* lane) { return lane->canDraw(); }));
+    lanes.setZoomAvailable (std::any_of (laneList.begin(), laneList.end(), [] (const LaneInView& entry)
+                                         { return entry.makesZoomAvailable && entry.lane->canDraw(); }));
 }
 
 void LanesView::updateWidths()
@@ -180,6 +184,12 @@ void LanesView::mouseMagnify (const juce::MouseEvent& event, float scaleFactor)
     change ([&] (Lanes& shared) { shared.zoomAt (scaleFactor, fractionAtX (event.position.x)); });
 }
 
+void LanesView::paint (juce::Graphics& g)
+{
+    // Only the dividers show between the Lanes.
+    g.fillAll (dividerColour);
+}
+
 void LanesView::paintOverChildren (juce::Graphics& g)
 {
     // Across every Lane.
@@ -192,12 +202,20 @@ void LanesView::paintOverChildren (juce::Graphics& g)
 
 void LanesView::resized()
 {
-    // Stacked top to bottom, sharing the height evenly.
+    // Stacked top to bottom with a divider between each two, sharing the rest of the height by their shares.
     auto area = getLocalBounds();
-    const auto numLanes = (int) laneList.size();
+    area.removeFromBottom (dividerHeight * std::max (0, (int) laneList.size() - 1));
+    auto sharesLeft = 0;
 
-    for (int i = 0; i < numLanes; ++i)
-        laneList[(size_t) i]->setBounds (area.removeFromTop (area.getHeight() / (numLanes - i)));
+    for (const auto& entry : laneList)
+        sharesLeft += entry.heightShare;
+
+    for (auto& entry : laneList)
+    {
+        entry.lane->setBounds (area.removeFromTop (area.getHeight() * entry.heightShare / sharesLeft));
+        sharesLeft -= entry.heightShare;
+        area.translate (0, dividerHeight);
+    }
 
     // Keeps the Visible Range, re-applying the deepest limit to the new width; the Playhead moves with the width.
     paintedPlayhead.reset();

@@ -15,7 +15,9 @@ target_sources(DiffuScore PRIVATE
     SourceLoadingWindow.cpp
     SpectrogramImage.cpp
     SpectrogramLane.cpp
-    TimeRulerView.cpp)
+    TimeRulerView.cpp
+    WaveformImage.cpp
+    WaveformLane.cpp)
 
 target_compile_definitions(DiffuScore PRIVATE
     JUCE_APPLICATION_NAME_STRING="$<TARGET_PROPERTY:DiffuScore,JUCE_PRODUCT_NAME>"

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "BackgroundAnalysis.h"
 #include "Lane.h"
 
 #include <Spectrogram.h>
@@ -34,13 +35,11 @@ public:
     void resized() override;
 
 private:
-    class AnalysisThread;
-
     void timerCallback() override;
     void stopAnalysis();
     void spectrogramChanged();
 
-    std::unique_ptr<AnalysisThread> analysis;
+    std::unique_ptr<BackgroundAnalysis<Spectrogram>> analysis;
     std::optional<Spectrogram> spectrogram;
     std::optional<VisibleRange> visibleRange;
     juce::Image image;                      // the Spectrogram rendered at the Lane's size in physical pixels

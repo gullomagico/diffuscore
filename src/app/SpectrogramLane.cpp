@@ -2,35 +2,8 @@
 
 #include "SpectrogramImage.h"
 
-#include <atomic>
-
 namespace diffuscore
 {
-class SpectrogramLane::AnalysisThread final : public juce::Thread
-{
-public:
-    explicit AnalysisThread (const Source& sourceToAnalyse)
-        : Thread ("Spectrogram analysis")
-        , source (sourceToAnalyse)
-    {
-    }
-
-    void run() override
-    {
-        result = analyseSpectrogram (source, [this] (double progressSoFar)
-                                     {
-                                         progress = progressSoFar;
-                                         return ! threadShouldExit();
-                                     });
-        finished = true;
-    }
-
-    const Source& source;
-    std::optional<Spectrogram> result; // read only once finished is true
-    std::atomic<double> progress { 0.0 };
-    std::atomic<bool> finished { false };
-};
-
 SpectrogramLane::SpectrogramLane()
 {
     progressBar.setTextToDisplay ("Analysing the Spectrogram...");
@@ -52,8 +25,8 @@ void SpectrogramLane::setSource (const Source* source)
     {
         progress = 0.0;
         progressBar.setVisible (true);
-        analysis = std::make_unique<AnalysisThread> (*source);
-        analysis->startThread();
+        analysis = std::make_unique<BackgroundAnalysis<Spectrogram>> ("Spectrogram analysis", [source] (const auto& onProgress)
+                                                                      { return analyseSpectrogram (*source, onProgress); });
         startTimerHz (30);
     }
 
@@ -66,22 +39,17 @@ void SpectrogramLane::stopAnalysis()
     stopTimer();
     progressBar.setVisible (false);
 
-    if (analysis != nullptr)
-    {
-        // The analysis checks threadShouldExit() after every frame, so it stops within milliseconds.
-        analysis->stopThread (-1);
-        analysis.reset();
-    }
+    analysis.reset(); // stops the analysis and waits for it
 }
 
 void SpectrogramLane::timerCallback()
 {
-    progress = analysis->progress;
+    progress = analysis->getProgress();
 
-    if (! analysis->finished)
+    if (! analysis->isFinished())
         return;
 
-    auto result = std::move (analysis->result);
+    auto result = analysis->takeResult();
     stopAnalysis();
     spectrogram = std::move (result);
     repaint();

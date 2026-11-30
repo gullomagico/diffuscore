@@ -10,7 +10,7 @@ namespace diffuscore
     Draws the Playhead across every Lane, and handles the mouse over all of them: a click reports where in the
     Source it landed through onSeek.
 
-    Zoom and scroll become available once a Lane can draw, starting from the whole Source: Ctrl/Cmd + wheel
+    Zoom and scroll become available once a Lane that makes zoom available can draw, starting from the whole Source: Ctrl/Cmd + wheel
     and pinch zoom around the mouse; horizontal scroll and Shift + wheel move the Visible Range. Until then,
     the Playhead and clicks map over the whole Source.
 
@@ -26,8 +26,11 @@ public:
     LanesView();
     ~LanesView() override;
 
-    /** Adds a Lane below the others. It must outlive this LanesView. */
-    void addLane (Lane& lane);
+    /** Adds a Lane below the others, under a thin divider. It must outlive this LanesView.
+        heightShare: its share of the height, relative to the other Lanes' shares.
+        makesZoomAvailable: whether zoom becomes available once this Lane can draw (for now, only the
+        Spectrogram Lane's does, so the deepest Zoom is never reached before the Spectrogram is shown). */
+    void addLane (Lane& lane, int heightShare, bool makesZoomAvailable);
 
     /** Shows this Source in every Lane, or clears them when nullptr. Each Lane stops its work on the previous
         Source first, so call setSource (nullptr) before destroying the Source shown. */
@@ -73,6 +76,7 @@ public:
         Source), as scrolling by hand does. Does nothing until zoom is available. */
     void moveVisibleRangeTo (double startSeconds);
 
+    void paint (juce::Graphics& g) override;
     void paintOverChildren (juce::Graphics& g) override;
     void resized() override;
     void mouseDown (const juce::MouseEvent& event) override;
@@ -87,8 +91,15 @@ private:
     double fractionAtX (float x) const noexcept;
     juce::Rectangle<int> playheadArea (std::optional<double> fraction) const;
 
+    struct LaneInView
+    {
+        Lane* lane = nullptr;
+        int heightShare = 1;
+        bool makesZoomAvailable = false;
+    };
+
     Lanes lanes;
-    std::vector<Lane*> laneList; // top to bottom
+    std::vector<LaneInView> laneList; // top to bottom
     // What the Lanes and listeners were last told, so they hear only of changes.
     std::optional<VisibleRange> notifiedRange;
     std::optional<double> paintedPlayhead; // as a fraction of the width

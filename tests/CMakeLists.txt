@@ -9,7 +9,8 @@ add_executable(diffuscore_tests
     TimeRulerTests.cpp
     TransportTests.cpp
     VisibleRangeTests.cpp
-    VersionTests.cpp)
+    VersionTests.cpp
+    WaveformTests.cpp)
 
 target_link_libraries(diffuscore_tests PRIVATE
     diffuscore_core
