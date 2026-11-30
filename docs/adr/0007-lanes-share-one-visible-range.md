@@ -12,5 +12,5 @@ Lanes are separate so that performers can later arrange them to suit their pract
 ## Consequences
 
 - Zoom becomes available as soon as the first Lane can be drawn (the Waveform, whose analysis is much faster), instead of waiting for the Spectrogram analysis. A Lane still being analysed shows its own progress.
-- The deepest Zoom stays fixed by the Spectrogram's resolution, even though the Waveform could go deeper.
+- The deepest Zoom stays fixed by the Spectrogram's resolution, even though the Waveform could go deeper. This is deliberate (#36): 10 s across the display is already a few milliseconds per pixel, finer than any diffusion gesture or cue needs, and going deeper would mean drawing the Spectrogram below its resolution and letting the deepest Zoom depend on which Lanes are shown.
 - **Planned:** Lanes that the performer can rearrange and resize; a Waveform Lane per Channel; Layers, where one Lane draws several displays on top of each other (e.g. a Waveform over the Spectrogram).
