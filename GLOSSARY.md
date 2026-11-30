@@ -38,16 +38,24 @@ _Avoid_: Player, deck
 
 ## Display
 
+**Lane**:
+One horizontal band of the main window showing the Source over time, stacked with the others under the time ruler: the Waveform Lane above the Spectrogram Lane. Every Lane shows the same Visible Range (see ADR-0007).
+_Avoid_: Section, panel, track, row
+
+**Waveform**:
+The amplitude of each Channel of a Source over time, as shown in the main window. For stereo, L's magnitude rises above a zero line and R's falls below it, each in its own colour; for mono, the single Channel's signed waveform fills the whole height. Amplitude is linear, with full scale at the edge.
+_Avoid_: Oscillogram, envelope, peaks
+
 **Spectrogram**:
 The levels of a whole Source over time and frequency, as shown in the main window. For stereo, the two Channels' energies are added, so material in antiphase between L and R stays visible. Frequency runs bottom to top from 20 Hz to 20 kHz on a mel scale (see ADR-0006).
 _Avoid_: Sonogram, waveform
 
 **Zoom**:
-How much of the Source's duration the Spectrogram shows across its width, from the whole Source down to fine detail. Zoom acts on time only; the frequency axis always shows the full range.
+How much of the Source's duration the Lanes show across their width, from the whole Source down to fine detail. Zoom acts on time only; the frequency axis always shows the full range.
 _Avoid_: Magnification, scale
 
 **Visible Range**:
-The stretch of the Source, from one time to another, that the Spectrogram currently shows.
+The stretch of the Source, from one time to another, that the Lanes currently show.
 _Avoid_: Viewport, window, view, selection
 
 **Follow**:
@@ -59,7 +67,7 @@ A style of Follow in which the Visible Range jumps one full width forward when t
 _Avoid_: Paging, page flip, jump scroll
 
 **Continuous scrolling**:
-A style of Follow in which the Playhead stays at a fixed position across the width while the Spectrogram moves under it; near the start and end of the Source the Visible Range stops and the Playhead moves instead.
+A style of Follow in which the Playhead stays at a fixed position across the width while the Lanes move under it; near the start and end of the Source the Visible Range stops and the Playhead moves instead.
 _Avoid_: Smooth scroll, auto-scroll, chase
 
 **Overview**:
@@ -67,7 +75,7 @@ The whole Source in miniature, with the Visible Range marked on it.
 _Avoid_: Minimap, navigator
 
 **Playhead**:
-The line over the Spectrogram marking the Transport's position in the Source.
+The line across the Lanes marking the Transport's position in the Source.
 _Avoid_: Cursor, marker
 
 ## Customisation
