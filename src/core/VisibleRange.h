@@ -4,7 +4,7 @@
 
 namespace diffuscore
 {
-/** The stretch of the Source, in seconds from its start, that the Spectrogram shows.
+/** The stretch of the Source, in seconds from its start, that the Lanes show.
 
     It always lies within the Source, and its length is kept between two limits: the shallowest Zoom
     shows the whole Source; the deepest shows deepestSecondsPerDisplayWidth across the full width of

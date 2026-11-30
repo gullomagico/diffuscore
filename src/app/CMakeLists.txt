@@ -5,6 +5,8 @@ juce_add_gui_app(DiffuScore
     NEEDS_CURL FALSE)
 
 target_sources(DiffuScore PRIVATE
+    Lane.cpp
+    LanesView.cpp
     Main.cpp
     MainWindow.cpp
     MainComponent.cpp
@@ -12,7 +14,7 @@ target_sources(DiffuScore PRIVATE
     PreferencesComponent.cpp
     SourceLoadingWindow.cpp
     SpectrogramImage.cpp
-    SpectrogramView.cpp
+    SpectrogramLane.cpp
     TimeRulerView.cpp)
 
 target_compile_definitions(DiffuScore PRIVATE

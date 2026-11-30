@@ -73,20 +73,18 @@ MainComponent::MainComponent (juce::ApplicationCommandManager& commandManager)
 {
     addAndMakeVisible (overview);
     addAndMakeVisible (timeRuler);
-    addAndMakeVisible (spectrogramView);
-    spectrogramView.onVisibleRangeChanged = [this]
+    addAndMakeVisible (lanesView);
+    lanesView.addLane (spectrogramLane);
+    lanesView.onVisibleRangeChanged = [this]
     {
-        timeRuler.setVisibleRange (spectrogramView.getVisibleRange());
-        overview.setVisibleRange (spectrogramView.getVisibleRange());
+        timeRuler.setVisibleRange (lanesView.getVisibleRange());
+        overview.setVisibleRange (lanesView.getVisibleRange());
     };
-    spectrogramView.onSeek = [this] (double seconds) { seekToTime (seconds); };
-    spectrogramView.onSpectrogramChanged = [this]
-    {
-        overview.setSpectrogram (spectrogramView.getSpectrogram());
-        commands.commandStatusChanged(); // zoom becomes available, or not
-    };
-    spectrogramView.onFollowingChanged = [this] { commands.commandStatusChanged(); }; // updates the Follow button and menu tick
-    overview.onMoveVisibleRange = [this] (double startSeconds) { spectrogramView.moveVisibleRangeTo (startSeconds); };
+    lanesView.onSeek = [this] (double seconds) { seekToTime (seconds); };
+    lanesView.onCanZoomChanged = [this] { commands.commandStatusChanged(); };
+    lanesView.onFollowingChanged = [this] { commands.commandStatusChanged(); }; // updates the Follow button and menu tick
+    spectrogramLane.onSpectrogramChanged = [this] { overview.setSpectrogram (spectrogramLane.getSpectrogram()); };
+    overview.onMoveVisibleRange = [this] (double startSeconds) { lanesView.moveVisibleRangeTo (startSeconds); };
 
     for (auto* button : { &playPauseButton, &stopButton, &followButton })
     {
@@ -181,7 +179,7 @@ void MainComponent::showPreferences()
 void MainComponent::applyPreferences()
 {
     // Editor mode is the only mode so far.
-    spectrogramView.setFollowStyle (preferences.editor.style, preferences.editor.playheadFraction);
+    lanesView.setFollowStyle (preferences.editor.style, preferences.editor.playheadFraction);
 }
 
 void MainComponent::savePreferences()
@@ -283,13 +281,13 @@ void MainComponent::updateTransportDisplay()
 {
     if (source == nullptr || source->getLengthInFrames() == 0)
     {
-        spectrogramView.setPlayhead (std::nullopt);
+        lanesView.setPlayhead (std::nullopt);
         overview.setPlayhead (std::nullopt);
         return;
     }
 
     const auto playhead = (double) transport.getPosition() / source->sampleRate;
-    spectrogramView.setPlayhead (playhead);
+    lanesView.setPlayhead (playhead);
     overview.setPlayhead (playhead);
     playPauseButton.setButtonText (transport.isPlaying() ? "Pause" : "Play");
 
@@ -346,7 +344,7 @@ void MainComponent::paint (juce::Graphics& g)
 
 void MainComponent::paintOverChildren (juce::Graphics& g)
 {
-    // Over the Spectrogram, which would otherwise hide it.
+    // Over the Lanes, which would otherwise hide it.
     if (isDraggingFileOver)
     {
         g.setColour (getLookAndFeel().findColour (juce::TextButton::buttonOnColourId));
@@ -360,7 +358,7 @@ void MainComponent::resized()
     auto bottomBar = area.removeFromBottom (bottomBarHeight).reduced (4, 2);
     overview.setBounds (area.removeFromTop (OverviewView::preferredHeight));
     timeRuler.setBounds (area.removeFromTop (TimeRulerView::preferredHeight));
-    spectrogramView.setBounds (area);
+    lanesView.setBounds (area);
 
     playPauseButton.setBounds (bottomBar.removeFromLeft (transportButtonWidth));
     stopButton.setBounds (bottomBar.removeFromLeft (transportButtonWidth).withTrimmedLeft (4));
@@ -412,27 +410,27 @@ void MainComponent::getCommandInfo (juce::CommandID commandID, juce::Application
         result.addDefaultKeypress ('+', juce::ModifierKeys::shiftModifier); // Shift + '=' on US layouts
         result.addDefaultKeypress ('=', juce::ModifierKeys::noModifiers);
         result.addDefaultKeypress (juce::KeyPress::numberPadAdd, juce::ModifierKeys::noModifiers);
-        result.setActive (spectrogramView.canZoom());
+        result.setActive (lanesView.canZoom());
     }
     else if (commandID == zoomOut)
     {
         result.setInfo ("Zoom Out", "Zooms out around the Playhead, or the centre when the Playhead is off screen", "View", 0);
         result.addDefaultKeypress ('-', juce::ModifierKeys::noModifiers);
         result.addDefaultKeypress (juce::KeyPress::numberPadSubtract, juce::ModifierKeys::noModifiers);
-        result.setActive (spectrogramView.canZoom());
+        result.setActive (lanesView.canZoom());
     }
     else if (commandID == zoomOutToWholeSource)
     {
         result.setInfo ("Zoom Out to Whole Source", "Shows the whole Source", "View", 0);
         result.addDefaultKeypress ('0', juce::ModifierKeys::noModifiers);
         result.addDefaultKeypress (juce::KeyPress::numberPad0, juce::ModifierKeys::noModifiers);
-        result.setActive (spectrogramView.canZoom());
+        result.setActive (lanesView.canZoom());
     }
     else if (commandID == toggleFollow)
     {
         result.setInfo ("Follow", "Keeps the Playhead in view while the Transport plays", "View", 0);
         result.addDefaultKeypress ('f', juce::ModifierKeys::noModifiers);
-        result.setTicked (spectrogramView.isFollowing());
+        result.setTicked (lanesView.isFollowing());
         result.setActive (source != nullptr);
     }
 }
@@ -460,16 +458,16 @@ bool MainComponent::perform (const InvocationInfo& info)
             updateTransportDisplay();
             return true;
         case zoomIn:
-            spectrogramView.zoomAroundPlayhead (zoomPerKeyPress);
+            lanesView.zoomAroundPlayhead (zoomPerKeyPress);
             return true;
         case zoomOut:
-            spectrogramView.zoomAroundPlayhead (1.0 / zoomPerKeyPress);
+            lanesView.zoomAroundPlayhead (1.0 / zoomPerKeyPress);
             return true;
         case zoomOutToWholeSource:
-            spectrogramView.zoomOutToWholeSource();
+            lanesView.zoomOutToWholeSource();
             return true;
         case toggleFollow:
-            spectrogramView.setFollowing (! spectrogramView.isFollowing());
+            lanesView.setFollowing (! lanesView.isFollowing());
             return true;
         default:
             return false;
@@ -569,11 +567,11 @@ void MainComponent::loadingFinished (juce::File file, SourceLoadResult result)
     {
         // Neither the audio callback nor the analysis may touch the old Source once it is destroyed.
         deviceManager.removeAudioCallback (this);
-        spectrogramView.setSource (nullptr);
+        lanesView.setSource (nullptr);
         source = std::move (result.source);
         transport.setSource (source.get());
         sourceSampleRate = source->sampleRate;
-        spectrogramView.setSource (source.get());
+        lanesView.setSource (source.get());
 
         switchDeviceToSourceRate();
         deviceManager.addAudioCallback (this); // after the switch, so audioDeviceAboutToStart() sees the new rate

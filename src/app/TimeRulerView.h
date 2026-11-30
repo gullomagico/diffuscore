@@ -6,9 +6,9 @@
 
 namespace diffuscore
 {
-/** The time ruler along the top of the Spectrogram: labelled ticks in m:ss (m:ss.d when they are less than a
+/** The time ruler along the top of the Lanes: labelled ticks in m:ss (m:ss.d when they are less than a
     second apart) with minor ticks between, over the Visible Range. Must span the same x range as the
-    SpectrogramView, so each tick lines up with the Playhead at that time. */
+    Lanes, so each tick lines up with the Playhead at that time. */
 class TimeRulerView final : public juce::Component
 {
 public:

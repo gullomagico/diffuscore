@@ -1,6 +1,7 @@
 add_executable(diffuscore_tests
     AvailableMemoryTests.cpp
     FollowTests.cpp
+    LanesTests.cpp
     OverviewTests.cpp
     PreferencesTests.cpp
     SourceLoadingTests.cpp
