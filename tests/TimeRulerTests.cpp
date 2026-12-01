@@ -60,7 +60,7 @@ TEST_CASE ("The ruler step is the smallest in the series that leaves room for a 
         CHECK_THAT (chooseRulerStep (wholeSource (300.0), 1000.0, fixedRoom (60.0)).seconds, WithinAbs (30.0, 1e-9));
     }
 
-    SECTION ("The room is that of the latest label, with tenths when the step is under a second")
+    SECTION ("The room is that of the Source's latest label, with tenths when the step is under a second")
     {
         // 10 s over 1000 px: 100 px per second. Without tenths "0:10" needs 40 px, so 0.5 s (50 px) would fit;
         // but at 0.5 s the labels read "0:10.0", 60 px, so 0.5 s doesn't fit and the step is 1 s.
@@ -68,6 +68,22 @@ TEST_CASE ("The ruler step is the smallest in the series that leaves room for a 
 
         // Over 1500 px, 0.5 s is 75 px: room for "0:10.0".
         CHECK_THAT (chooseRulerStep (wholeSource (10.0), 1500.0, tenPixelsPerCharacter).seconds, WithinAbs (0.5, 1e-9));
+    }
+
+    SECTION ("Moving the Visible Range never changes the step")
+    {
+        // A 15-minute Source zoomed to 200 s over 900 px: 10 s is 45 px. Near the start "3:20" (40 px) would fit,
+        // but past 10:00 the labels gain a digit; the step must leave room for them wherever the view sits.
+        auto range = VisibleRange (900.0, 900.0, 900.0);
+        range.zoom (4.5, 0.0);
+        REQUIRE_THAT (range.getLength(), WithinAbs (200.0, 1e-9));
+
+        const auto atStart = chooseRulerStep (range, 900.0, tenPixelsPerCharacter).seconds;
+        range.moveStartTo (700.0);
+        const auto atEnd = chooseRulerStep (range, 900.0, tenPixelsPerCharacter).seconds;
+
+        CHECK_THAT (atStart, WithinAbs (30.0, 1e-9));
+        CHECK_THAT (atEnd, WithinAbs (30.0, 1e-9));
     }
 
     SECTION ("However long the Source, labels never overlap")

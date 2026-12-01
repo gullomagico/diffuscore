@@ -40,7 +40,9 @@ RulerStep chooseRulerStep (const VisibleRange& range,
     {
         const auto spacing = step.seconds * width / range.getLength();
         // Tolerates rounding, so a step exactly as wide as the room its labels need fits.
-        return spacing >= roomForLabel (formatRulerTime (range.getEnd(), step.showsTenths())) * (1.0 - 1e-9);
+        // The Source's latest time stands for the widest label, rather than the Visible Range's, so the step
+        // doesn't change as the Visible Range moves across a label growing a digit (9:59 → 10:00).
+        return spacing >= roomForLabel (formatRulerTime (range.getSourceDuration(), step.showsTenths())) * (1.0 - 1e-9);
     };
 
     for (const auto& step : rulerSteps)

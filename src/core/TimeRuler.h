@@ -20,8 +20,9 @@ struct RulerStep
 
 /** The smallest step in the series 0.1 s, 0.2 s, 0.5 s, 1 s, 2 s, 5 s, 10 s, 30 s, 1 min, 2 min, 5 min, 10 min…
     that leaves room for every label when the Visible Range spans width. roomForLabel gives the room a label
-    needs, in the same units as width, from its tick to the next tick; the latest time in the Visible Range,
-    formatted as that step would show it, stands for the widest label. */
+    needs, in the same units as width, from its tick to the next tick; the latest time in the Source,
+    formatted as that step would show it, stands for the widest label, so moving the Visible Range never
+    changes the step. */
 RulerStep chooseRulerStep (const VisibleRange& range,
                            double width,
                            const std::function<double (const juce::String& label)>& roomForLabel);
