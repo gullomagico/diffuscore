@@ -1,5 +1,6 @@
 # Logic with no GUI and no audio device. Must never depend on a juce_gui_* module.
 add_library(diffuscore_core STATIC
+    AmplitudeScale.cpp
     AvailableMemory.cpp
     Follow.cpp
     Lanes.cpp

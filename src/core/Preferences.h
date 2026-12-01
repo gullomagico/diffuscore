@@ -1,5 +1,6 @@
 #pragma once
 
+#include "AmplitudeScale.h"
 #include "Follow.h"
 
 #include <juce_core/juce_core.h>
@@ -22,6 +23,12 @@ struct Preferences
 {
     /** Follow in Editor mode: page turn by default. Performance mode gets its own when it exists. */
     FollowPreferences editor;
+
+    /** How the Waveform maps amplitude to height, in both modes so the Score looks the same in rehearsal and in concert. */
+    AmplitudeScale amplitudeScale = AmplitudeScale::linear;
+
+    /** The quietest level the Waveform shows with the Decibel Amplitude scale. */
+    DecibelFloor decibelFloor = DecibelFloor::minus60;
 };
 
 /** Reads the Preferences from the app's settings, using the default for any that is missing or not valid. */

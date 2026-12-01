@@ -1,4 +1,5 @@
 add_executable(diffuscore_tests
+    AmplitudeScaleTests.cpp
     AvailableMemoryTests.cpp
     FollowTests.cpp
     LanesTests.cpp

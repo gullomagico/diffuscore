@@ -9,8 +9,9 @@ namespace diffuscore
 /** The content of the Preferences window (ADR-0004): the performer's choices of how DiffuScore behaves,
     each reported through onChange as soon as it changes, so it can be applied and saved at once.
 
-    Grouped by mode, each with its own settings. For now, Editor mode only: how Follow moves the Visible Range,
-    and where the Playhead stays with continuous scrolling (only editable with continuous scrolling). */
+    First the settings of each mode. For now, Editor mode only: how Follow moves the Visible Range, and where the
+    Playhead stays with continuous scrolling (only editable with continuous scrolling). Then the Waveform, shared by
+    both modes: its Amplitude scale, and the Decibel floor (only editable with the Decibel scale). */
 class PreferencesComponent final : public juce::Component
 {
 public:
@@ -31,6 +32,11 @@ private:
     juce::ComboBox followStyleBox;
     juce::Label playheadPositionLabel { {}, "Playhead position for continuous scrolling" };
     juce::Slider playheadPositionSlider { juce::Slider::LinearHorizontal, juce::Slider::TextBoxRight };
+    juce::Label waveformHeading { {}, "Waveform" };
+    juce::Label amplitudeScaleLabel { {}, "Amplitude scale" };
+    juce::ComboBox amplitudeScaleBox;
+    juce::Label decibelFloorLabel { {}, "Decibel floor" };
+    juce::ComboBox decibelFloorBox;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PreferencesComponent)
 };

@@ -7,12 +7,16 @@ namespace
 // ComboBox item IDs (never 0, which means no selection)
 constexpr int pageTurnId = 1;
 constexpr int continuousScrollingId = 2;
+constexpr int linearId = 1;
+constexpr int decibelId = 2;
 
 constexpr int margin = 16;
 constexpr int rowHeight = 24;
 constexpr int labelWidth = 280;
 constexpr int controlWidth = 240;
 constexpr int rowGap = 8;
+constexpr int sectionGap = 20;
+constexpr int numRows = 6; // two headings, each followed by two settings, with a rowGap below every row but the last in each section
 } // namespace
 
 PreferencesComponent::PreferencesComponent (const Preferences& initial)
@@ -30,16 +34,35 @@ PreferencesComponent::PreferencesComponent (const Preferences& initial)
     playheadPositionSlider.setValue (juce::roundToInt (preferences.editor.playheadFraction * 100.0), juce::dontSendNotification);
     playheadPositionSlider.onValueChange = [this] { changed(); };
 
-    editorModeHeading.setFont (juce::FontOptions (16.0f).withStyle ("Bold"));
+    amplitudeScaleBox.addItem ("Linear", linearId);
+    amplitudeScaleBox.addItem ("Decibel", decibelId);
+    amplitudeScaleBox.setSelectedId (preferences.amplitudeScale == AmplitudeScale::decibel ? decibelId : linearId, juce::dontSendNotification);
+    amplitudeScaleBox.onChange = [this] { changed(); };
 
-    for (auto* label : { &editorModeHeading, &followStyleLabel, &playheadPositionLabel })
+    // Each Decibel floor's item ID is its index in allDecibelFloors + 1.
+    for (int i = 0; i < (int) std::size (allDecibelFloors); ++i)
+    {
+        decibelFloorBox.addItem (juce::String::fromUTF8 ("\xe2\x88\x92") + juce::String (-static_cast<int> (allDecibelFloors[i])) + " dBFS", i + 1);
+
+        if (allDecibelFloors[i] == preferences.decibelFloor)
+            decibelFloorBox.setSelectedId (i + 1, juce::dontSendNotification);
+    }
+
+    decibelFloorBox.onChange = [this] { changed(); };
+
+    for (auto* heading : { &editorModeHeading, &waveformHeading })
+        heading->setFont (juce::FontOptions (16.0f).withStyle ("Bold"));
+
+    for (auto* label : { &editorModeHeading, &followStyleLabel, &playheadPositionLabel, &waveformHeading, &amplitudeScaleLabel, &decibelFloorLabel })
         addAndMakeVisible (label);
 
     addAndMakeVisible (followStyleBox);
     addAndMakeVisible (playheadPositionSlider);
+    addAndMakeVisible (amplitudeScaleBox);
+    addAndMakeVisible (decibelFloorBox);
     updateEnablement();
 
-    setSize (2 * margin + labelWidth + controlWidth, 2 * margin + 3 * rowHeight + 2 * rowGap);
+    setSize (2 * margin + labelWidth + controlWidth, 2 * margin + numRows * rowHeight + (numRows - 2) * rowGap + sectionGap);
 }
 
 void PreferencesComponent::changed()
@@ -49,6 +72,11 @@ void PreferencesComponent::changed()
     // Unchanged unless moved, so the default one third is not rounded to 33% just by changing the style.
     if (const auto shown = juce::roundToInt (preferences.editor.playheadFraction * 100.0); ! juce::exactlyEqual (playheadPositionSlider.getValue(), (double) shown))
         preferences.editor.playheadFraction = playheadPositionSlider.getValue() / 100.0;
+
+    preferences.amplitudeScale = amplitudeScaleBox.getSelectedId() == decibelId ? AmplitudeScale::decibel : AmplitudeScale::linear;
+
+    if (const auto index = decibelFloorBox.getSelectedId() - 1; index >= 0 && index < (int) std::size (allDecibelFloors))
+        preferences.decibelFloor = allDecibelFloors[index];
 
     updateEnablement();
 
@@ -61,6 +89,10 @@ void PreferencesComponent::updateEnablement()
     const auto isContinuous = preferences.editor.style == FollowStyle::continuousScrolling;
     playheadPositionLabel.setEnabled (isContinuous);
     playheadPositionSlider.setEnabled (isContinuous);
+
+    const auto isDecibel = preferences.amplitudeScale == AmplitudeScale::decibel;
+    decibelFloorLabel.setEnabled (isDecibel);
+    decibelFloorBox.setEnabled (isDecibel);
 }
 
 void PreferencesComponent::resized()
@@ -78,5 +110,18 @@ void PreferencesComponent::resized()
     auto positionRow = area.removeFromTop (rowHeight);
     playheadPositionLabel.setBounds (positionRow.removeFromLeft (labelWidth));
     playheadPositionSlider.setBounds (positionRow);
+
+    area.removeFromTop (sectionGap);
+    waveformHeading.setBounds (area.removeFromTop (rowHeight));
+    area.removeFromTop (rowGap);
+
+    auto scaleRow = area.removeFromTop (rowHeight);
+    amplitudeScaleLabel.setBounds (scaleRow.removeFromLeft (labelWidth));
+    amplitudeScaleBox.setBounds (scaleRow);
+
+    area.removeFromTop (rowGap);
+    auto floorRow = area.removeFromTop (rowHeight);
+    decibelFloorLabel.setBounds (floorRow.removeFromLeft (labelWidth));
+    decibelFloorBox.setBounds (floorRow);
 }
 } // namespace diffuscore

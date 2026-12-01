@@ -23,7 +23,8 @@ float limitToFullScale (float sample)
 }
 } // namespace
 
-juce::Image renderWaveformImage (const Waveform& waveform, const VisibleRange& range, int width, int height)
+juce::Image renderWaveformImage (const Waveform& waveform, const VisibleRange& range, int width, int height,
+                                 AmplitudeScale scale, DecibelFloor floor)
 {
     juce::Image image (juce::Image::RGB, width, height, false);
 
@@ -39,6 +40,10 @@ juce::Image renderWaveformImage (const Waveform& waveform, const VisibleRange& r
     for (int x = 1; x < width; ++x)
         std::copy_n (pixels.getPixelPointer (0, middle), pixels.pixelStride, pixels.getPixelPointer (x, middle));
 
+    const auto rowsFor = [scale, floor] (float magnitude, int rowsToEdge)
+    { return juce::roundToInt (getHeightFraction (magnitude, scale, floor) * (float) rowsToEdge); };
+    const auto rowsBelowMiddle = height - middle - 1;
+
     if (waveform.numChannels >= 2)
     {
         // Each half from the zero line out to its edge: L rows [0, middle), R rows (middle, height).
@@ -47,10 +52,26 @@ juce::Image renderWaveformImage (const Waveform& waveform, const VisibleRange& r
 
         for (int x = 0; x < width; ++x)
         {
-            const auto leftRows = juce::roundToInt (limitToFullScale (left[(size_t) x].getMagnitude()) * (float) middle);
-            const auto rightRows = juce::roundToInt (limitToFullScale (right[(size_t) x].getMagnitude()) * (float) (height - middle - 1));
+            const auto leftRows = rowsFor (left[(size_t) x].getMagnitude(), middle);
+            const auto rightRows = rowsFor (right[(size_t) x].getMagnitude(), rowsBelowMiddle);
             fillRows (pixels, x, middle - leftRows, middle, waveformColours::left);
             fillRows (pixels, x, middle + 1, middle + 1 + rightRows, waveformColours::right);
+        }
+    }
+    else if (waveform.numChannels == 1 && scale == AmplitudeScale::decibel)
+    {
+        // The magnitude mirrored about the zero line: as many rows above as below (the bottom edge stops a
+        // full-scale column one row early when the height is even), and no minimum mark.
+        const auto columns = waveform.getColumns (0, range.getStart(), range.getEnd(), width);
+
+        for (int x = 0; x < width; ++x)
+        {
+            const auto rows = rowsFor (columns[(size_t) x].getMagnitude(), middle);
+
+            if (rows == 0)
+                continue; // quieter than the Decibel floor, or too quiet for a row: the zero line shows through
+
+            fillRows (pixels, x, middle - rows, middle + 1 + rows, waveformColours::left);
         }
     }
     else if (waveform.numChannels == 1)

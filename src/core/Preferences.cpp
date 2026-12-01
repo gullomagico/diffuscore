@@ -24,6 +24,28 @@ struct FollowKeys
 
 const FollowKeys editorKeys { "editor" };
 
+const juce::String amplitudeScaleKey = "amplitudeScale";
+const juce::String linearValue = "linear";
+const juce::String decibelValue = "decibel";
+
+const juce::String decibelFloorKey = "decibelFloor"; // in dBFS, e.g. -60
+
+AmplitudeScale readAmplitudeScale (const juce::PropertySet& settings)
+{
+    return settings.getValue (amplitudeScaleKey) == decibelValue ? AmplitudeScale::decibel : AmplitudeScale::linear;
+}
+
+DecibelFloor readDecibelFloor (const juce::PropertySet& settings)
+{
+    const auto stored = settings.getValue (decibelFloorKey);
+
+    for (const auto floor : allDecibelFloors)
+        if (stored == juce::String (static_cast<int> (floor)))
+            return floor;
+
+    return Preferences {}.decibelFloor;
+}
+
 FollowPreferences readFollow (const juce::PropertySet& settings, const FollowKeys& keys)
 {
     FollowPreferences follow;
@@ -48,11 +70,15 @@ Preferences readPreferences (const juce::PropertySet& settings)
 {
     Preferences preferences;
     preferences.editor = readFollow (settings, editorKeys);
+    preferences.amplitudeScale = readAmplitudeScale (settings);
+    preferences.decibelFloor = readDecibelFloor (settings);
     return preferences;
 }
 
 void writePreferences (const Preferences& preferences, juce::PropertySet& settings)
 {
     writeFollow (preferences.editor, settings, editorKeys);
+    settings.setValue (amplitudeScaleKey, preferences.amplitudeScale == AmplitudeScale::decibel ? decibelValue : linearValue);
+    settings.setValue (decibelFloorKey, static_cast<int> (preferences.decibelFloor));
 }
 } // namespace diffuscore

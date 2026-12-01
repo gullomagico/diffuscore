@@ -66,6 +66,17 @@ void WaveformLane::setVisibleRange (const std::optional<VisibleRange>& range)
         repaint();
 }
 
+void WaveformLane::setAmplitudeScale (AmplitudeScale scale, DecibelFloor floor)
+{
+    if (scale == amplitudeScale && floor == decibelFloor)
+        return;
+
+    amplitudeScale = scale;
+    decibelFloor = floor;
+    image = {}; // drawn with the old scale
+    repaint();
+}
+
 void WaveformLane::paint (juce::Graphics& g)
 {
     g.fillAll (waveformColours::background);
@@ -79,7 +90,7 @@ void WaveformLane::paint (juce::Graphics& g)
 
     if (! image.isValid() || image.getWidth() != width || image.getHeight() != height || imageRange != visibleRange)
     {
-        image = renderWaveformImage (*waveform, *visibleRange, width, height);
+        image = renderWaveformImage (*waveform, *visibleRange, width, height, amplitudeScale, decibelFloor);
         imageRange = visibleRange;
     }
 

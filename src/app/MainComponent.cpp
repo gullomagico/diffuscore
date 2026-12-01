@@ -179,8 +179,9 @@ void MainComponent::showPreferences()
 
 void MainComponent::applyPreferences()
 {
-    // Editor mode is the only mode so far.
+    // Editor mode is the only mode so far; the Amplitude scale is shared by both.
     lanesView.setFollowStyle (preferences.editor.style, preferences.editor.playheadFraction);
+    waveformLane.setAmplitudeScale (preferences.amplitudeScale, preferences.decibelFloor);
 }
 
 void MainComponent::savePreferences()
