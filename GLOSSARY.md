@@ -43,8 +43,16 @@ One horizontal band of the main window showing the Source over time, stacked wit
 _Avoid_: Section, panel, track, row
 
 **Waveform**:
-The amplitude of each Channel of a Source over time, as shown in the main window. For stereo, L's magnitude rises above a zero line and R's falls below it, each in its own colour; for mono, the single Channel's signed waveform fills the whole height. Amplitude is linear, with full scale at the edge.
+The amplitude of each Channel of a Source over time, as shown in the main window. For stereo, L's magnitude rises above a zero line and R's falls below it, each in its own colour; for mono, the single Channel's signed waveform fills the whole height. How height maps to amplitude is set by the Amplitude scale, with full scale at the edge.
 _Avoid_: Oscillogram, envelope, peaks
+
+**Amplitude scale**:
+How the Waveform maps amplitude to height: *Linear* (the default), or *Decibel*, where the zero line stands for the Decibel floor and the edge for 0 dBFS, and anything quieter than the floor is drawn as silence. In Decibel, mono shows its Channel's magnitude mirrored above and below the zero line. One Preference shared by both modes, so the Score looks the same in rehearsal and in concert.
+_Avoid_: dB view, waveform scale, log mode
+
+**Decibel floor**:
+The quietest level the Waveform shows when its Amplitude scale is Decibel, chosen by the performer; −60 dBFS by default.
+_Avoid_: Noise floor, threshold, range
 
 **Spectrogram**:
 The levels of a whole Source over time and frequency, as shown in the main window. For stereo, the two Channels' energies are added, so material in antiphase between L and R stays visible. Frequency runs bottom to top from 20 Hz to 20 kHz on a mel scale (see ADR-0006).
