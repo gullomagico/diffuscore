@@ -18,7 +18,7 @@ namespace diffuscore
 class SourceLoadingWindow;
 
 /** The content of the main window: holds the Source, opens files by menu or drag-and-drop,
-    shows the Source in Lanes (the Waveform above the Spectrogram) under a time ruler and the Overview, following the Playhead (Follow) as the Preferences say, and its details in the bottom bar. Owns the audio device,
+    shows only an invitation to open one until a Source is loaded, then shows the Source in Lanes (the Waveform above the Spectrogram) under a time ruler and the Overview, following the Playhead (Follow) as the Preferences say, and its details in the bottom bar. Owns the audio device,
     switched to the Source's sample rate on load (ADR-0002), and plays the Source to it through the Transport. */
 class MainComponent final : public juce::Component,
                             public juce::ApplicationCommandTarget,
@@ -90,6 +90,8 @@ private:
     void seekToTime (double secondsInSource);
     juce::String describeElapsedAndTotal() const;
     juce::Rectangle<int> getBottomBarArea() const;
+    void updateEmptyView();
+    juce::String describeOpenFileShortcut() const;
 
     void chooseFileToOpen();
     void requestOpen (const juce::File& file);
@@ -116,6 +118,7 @@ private:
     juce::TextButton playPauseButton { "Play" };
     juce::TextButton stopButton { "Stop" };
     juce::TextButton followButton { "Follow" }; // lit while Follow is on
+    juce::TextButton openButton { "Open..." };  // only in the empty view, before a Source is loaded
     juce::String elapsedAndTotal;
     bool isDraggingFileOver = false;
     bool isConfirmingReplace = false;

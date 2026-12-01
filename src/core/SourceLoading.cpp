@@ -43,6 +43,18 @@ juce::String supportedFileWildcard()
     return BasicFormats().getWildcardForAllFormats();
 }
 
+juce::String describeSupportedFormats()
+{
+    auto names = juce::StringArray::fromTokens (supportedFileWildcard(), ";", {});
+
+    for (auto& name : names)
+        name = name.removeCharacters ("*.").trim().toUpperCase();
+
+    names.removeEmptyStrings();
+    names.removeDuplicates (true);
+    return names.joinIntoString (", ");
+}
+
 juce::uint64 estimatedDecodedBytes (const SourceFormat& format)
 {
     return (juce::uint64) std::max<juce::int64> (format.lengthInFrames, 0)

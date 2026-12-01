@@ -7,6 +7,7 @@
 
 using namespace diffuscore;
 using Catch::Matchers::ContainsSubstring;
+using Catch::Matchers::StartsWith;
 using Catch::Matchers::WithinULP; // WithinULP (x, 0) is a bit-exact comparison
 
 namespace
@@ -53,6 +54,12 @@ std::unique_ptr<juce::AudioFormatReader> readerFor (const juce::MemoryBlock& wav
     return reader;
 }
 } // namespace
+
+TEST_CASE ("The supported formats are named for people", "[source]")
+{
+    // JUCE's basic formats, in the order it registers them; platforms may add more after these.
+    CHECK_THAT (describeSupportedFormats().toStdString(), StartsWith ("WAV, BWF, AIFF, AIF, FLAC, OGG"));
+}
 
 TEST_CASE ("Mono and stereo files pass the pre-decode checks", "[source]")
 {

@@ -15,6 +15,36 @@ constexpr int bottomBarHeight = 28;
 constexpr int transportButtonWidth = 64;
 constexpr int elapsedTimeWidth = 120;
 constexpr double zoomPerKeyPress = 2.0;
+constexpr int emptyViewHeadlineHeight = 32;
+constexpr int emptyViewButtonWidth = 120;
+constexpr int emptyViewButtonHeight = 32;
+constexpr int emptyViewLineHeight = 22;
+constexpr int emptyViewGap = 16;
+constexpr int emptyViewMargin = 20;
+constexpr float emptyViewHeadlineFontSize = 24.0f;
+constexpr float emptyViewHintFontSize = 15.0f;
+constexpr float emptyViewFormatsFontSize = 13.0f;
+constexpr float emptyViewHintAlpha = 0.7f;
+constexpr float emptyViewFormatsAlpha = 0.45f; // faint: a detail, not part of the invitation
+
+/** The empty view's parts, centred in the window: headline, Open button, then the hint and the formats lines. */
+struct EmptyViewLayout
+{
+    explicit EmptyViewLayout (juce::Rectangle<int> area)
+    {
+        const auto totalHeight = emptyViewHeadlineHeight + emptyViewGap + emptyViewButtonHeight + emptyViewGap + 2 * emptyViewLineHeight;
+        auto column = area.reduced (emptyViewMargin, 0).withSizeKeepingCentre (area.getWidth() - 2 * emptyViewMargin, totalHeight);
+
+        headline = column.removeFromTop (emptyViewHeadlineHeight);
+        column.removeFromTop (emptyViewGap);
+        button = column.removeFromTop (emptyViewButtonHeight).withSizeKeepingCentre (emptyViewButtonWidth, emptyViewButtonHeight);
+        column.removeFromTop (emptyViewGap);
+        hint = column.removeFromTop (emptyViewLineHeight);
+        formats = column.removeFromTop (emptyViewLineHeight);
+    }
+
+    juce::Rectangle<int> headline, button, hint, formats;
+};
 
 /** Whole seconds, truncated, so the elapsed time reaches the total exactly at the end. */
 juce::String describeDuration (double seconds)
@@ -93,6 +123,10 @@ MainComponent::MainComponent (juce::ApplicationCommandManager& commandManager)
         addAndMakeVisible (button);
     }
 
+    openButton.setWantsKeyboardFocus (false);
+    openButton.setCommandToTrigger (&commands, openFile, false);
+    addChildComponent (openButton);
+
     playPauseButton.setCommandToTrigger (&commands, playPause, true);
     stopButton.setCommandToTrigger (&commands, stopPlayback, true);
     followButton.setCommandToTrigger (&commands, toggleFollow, true);
@@ -101,6 +135,7 @@ MainComponent::MainComponent (juce::ApplicationCommandManager& commandManager)
     preferences = readPreferences (*settings.getUserSettings());
     applyPreferences();
     initialiseAudioDevice();
+    updateEmptyView();
 
     setSize (1000, 600);
 }
@@ -310,38 +345,92 @@ void MainComponent::paint (juce::Graphics& g)
     const auto& lf = getLookAndFeel();
     g.fillAll (lf.findColour (juce::ResizableWindow::backgroundColourId));
 
-    auto area = getLocalBounds();
-    const auto bottomBar = area.removeFromBottom (bottomBarHeight);
     const auto textColour = lf.findColour (juce::Label::textColourId);
 
     if (source == nullptr)
     {
-        g.setColour (textColour.withAlpha (0.6f));
-        g.setFont (18.0f);
-        g.drawFittedText ("Open an audio file (Ctrl+O) or drop it here", area.reduced (20), juce::Justification::centred, 2);
+        // The empty view: the whole window invites the performer to open an audio file.
+        g.setColour (textColour);
+        g.setFont (juce::FontOptions (emptyViewHeadlineFontSize).withStyle ("Bold"));
+
+        if (isDraggingFileOver)
+        {
+            g.drawFittedText ("Drop to open", getLocalBounds().reduced (emptyViewMargin), juce::Justification::centred, 1);
+            return;
+        }
+
+        const EmptyViewLayout layout (getLocalBounds());
+        g.drawFittedText ("Open an audio file to start", layout.headline, juce::Justification::centred, 1);
+
+        juce::String hint ("or drop one here");
+
+        if (const auto shortcut = describeOpenFileShortcut(); shortcut.isNotEmpty())
+            hint << "  " << juce::String::charToString (0x00b7) << "  " << shortcut; // a middle dot
+
+        g.setColour (textColour.withAlpha (emptyViewHintAlpha));
+        g.setFont (emptyViewHintFontSize);
+        g.drawFittedText (hint, layout.hint, juce::Justification::centred, 1);
+
+        g.setColour (textColour.withAlpha (emptyViewFormatsAlpha));
+        g.setFont (emptyViewFormatsFontSize);
+        g.drawFittedText (describeSupportedFormats(), layout.formats, juce::Justification::centred, 1);
+        return;
     }
 
+    const auto bottomBar = getBottomBarArea();
     g.setColour (lf.findColour (juce::ResizableWindow::backgroundColourId).brighter (0.1f));
     g.fillRect (bottomBar);
 
-    if (source != nullptr)
-    {
-        auto textArea = bottomBar.withLeft (followButton.getRight() + 4); // right of the transport buttons
-        const auto timeArea = textArea.removeFromLeft (elapsedTimeWidth);
+    auto textArea = bottomBar.withLeft (followButton.getRight() + 4); // right of the transport buttons
+    const auto timeArea = textArea.removeFromLeft (elapsedTimeWidth);
 
-        auto info = source->fileName
-                  + "   |   " + describeSampleRate (source->sampleRate)
-                  + "   |   " + describeChannels (source->getNumChannels());
+    auto info = source->fileName
+              + "   |   " + describeSampleRate (source->sampleRate)
+              + "   |   " + describeChannels (source->getNumChannels());
 
-        if (playbackRefusal.has_value())
-            info += "   |   Playback unavailable: " + *playbackRefusal;
+    if (playbackRefusal.has_value())
+        info += "   |   Playback unavailable: " + *playbackRefusal;
 
-        g.setColour (textColour);
-        g.setFont (juce::FontOptions (14.0f).withStyle ("Bold"));
-        g.drawFittedText (elapsedAndTotal, timeArea.reduced (8, 0), juce::Justification::centred, 1);
-        g.setFont (14.0f);
-        g.drawFittedText (info, textArea.reduced (10, 0), juce::Justification::centredLeft, 1);
-    }
+    g.setColour (textColour);
+    g.setFont (juce::FontOptions (14.0f).withStyle ("Bold"));
+    g.drawFittedText (elapsedAndTotal, timeArea.reduced (8, 0), juce::Justification::centred, 1);
+    g.setFont (14.0f);
+    g.drawFittedText (info, textArea.reduced (10, 0), juce::Justification::centredLeft, 1);
+}
+
+void MainComponent::updateEmptyView()
+{
+    const auto isEmpty = source == nullptr;
+
+    const std::initializer_list<juce::Component*> sourceViews { &overview, &timeRuler, &lanesView, &playPauseButton, &stopButton, &followButton };
+
+    for (auto* view : sourceViews)
+        view->setVisible (! isEmpty);
+
+    openButton.setVisible (isEmpty && ! isDraggingFileOver);
+    repaint();
+}
+
+juce::String MainComponent::describeOpenFileShortcut() const
+{
+    const auto keys = commands.getKeyMappings()->getKeyPressesAssignedToCommand (openFile);
+
+    if (keys.isEmpty())
+        return {};
+
+   #if JUCE_MAC
+    return keys.getFirst().getTextDescriptionWithIcons(); // e.g. "⌘O"
+   #else
+    // JUCE writes "ctrl + O"; people expect "Ctrl+O".
+    auto parts = juce::StringArray::fromTokens (keys.getFirst().getTextDescription(), "+", {});
+    parts.trim();
+    parts.removeEmptyStrings();
+
+    for (auto& part : parts)
+        part = part.substring (0, 1).toUpperCase() + part.substring (1);
+
+    return parts.joinIntoString ("+");
+   #endif
 }
 
 void MainComponent::paintOverChildren (juce::Graphics& g)
@@ -356,6 +445,8 @@ void MainComponent::paintOverChildren (juce::Graphics& g)
 
 void MainComponent::resized()
 {
+    openButton.setBounds (EmptyViewLayout (getLocalBounds()).button);
+
     auto area = getLocalBounds();
     auto bottomBar = area.removeFromBottom (bottomBarHeight).reduced (4, 2);
     overview.setBounds (area.removeFromTop (OverviewView::preferredHeight));
@@ -484,19 +575,19 @@ bool MainComponent::isInterestedInFileDrag (const juce::StringArray& files)
 void MainComponent::fileDragEnter (const juce::StringArray&, int, int)
 {
     isDraggingFileOver = true;
-    repaint();
+    updateEmptyView();
 }
 
 void MainComponent::fileDragExit (const juce::StringArray&)
 {
     isDraggingFileOver = false;
-    repaint();
+    updateEmptyView();
 }
 
 void MainComponent::filesDropped (const juce::StringArray& files, int, int)
 {
     isDraggingFileOver = false;
-    repaint();
+    updateEmptyView();
     requestOpen (juce::File (files[0]));
 }
 
@@ -580,7 +671,7 @@ void MainComponent::loadingFinished (juce::File file, SourceLoadResult result)
         updatePlayability();
         commands.commandStatusChanged();
         startTimerHz (30);
-        repaint();
+        updateEmptyView();
 
         if (playbackRefusal.has_value())
             juce::AlertWindow::showAsync (juce::MessageBoxOptions()

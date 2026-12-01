@@ -25,6 +25,9 @@ struct SourceLoadResult
 /** The file patterns DiffuScore can open, e.g. "*.wav;*.aiff;*.flac", from JUCE's registerBasicFormats(). */
 juce::String supportedFileWildcard();
 
+/** The extensions of supportedFileWildcard() for people to read, upper case, each once, e.g. "WAV, AIFF, FLAC". */
+juce::String describeSupportedFormats();
+
 /** What a reader reports about an audio file before it is decoded. */
 struct SourceFormat
 {
