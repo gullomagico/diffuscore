@@ -21,6 +21,9 @@ public:
     /** Called with all the Preferences whenever the performer changes one. */
     std::function<void (const Preferences&)> onChange;
 
+    /** Takes in a Layout changed outside this window (by dragging a divider), so a later change here keeps it. */
+    void setLayout (const Layout& layout) { preferences.layout = layout; }
+
     void resized() override;
 
 private:

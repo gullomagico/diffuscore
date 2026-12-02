@@ -11,6 +11,8 @@ namespace
 constexpr double zoomPerWheelUnit = 2.0; // 2^(wheel * this): about 1.2x to 1.3x per notch
 constexpr double movePerWheelUnit = 0.5; // fraction of the Visible Range's length: about 5 to 10% per notch
 constexpr int dividerHeight = 2;
+constexpr int dividerGrabMargin = 3; // around the divider, which is too thin to grab alone
+constexpr int minimumLaneHeight = 32; // when dragging a divider
 const juce::Colour dividerColour { 0xff3a3a44 };
 } // namespace
 
@@ -28,10 +30,26 @@ LanesView::~LanesView()
 
 void LanesView::setLayout (const Layout& newLayout)
 {
+    dividerDrag.reset();
+    applyLayout (newLayout);
+}
+
+void LanesView::applyLayout (const Layout& newLayout)
+{
     if (newLayout == layout && ! laneList.empty())
         return;
 
+    const auto sameLayers = std::equal (newLayout.getLanes().begin(), newLayout.getLanes().end(),
+                                        layout.getLanes().begin(), layout.getLanes().end(),
+                                        [] (const auto& a, const auto& b) { return a.layers == b.layers; });
     layout = newLayout;
+
+    if (sameLayers && ! laneList.empty())
+    {
+        resized(); // only the heights changed, as while dragging a divider
+        return;
+    }
+
     laneList.clear();
 
     for (const auto& laneLayout : layout.getLanes())
@@ -43,6 +61,16 @@ void LanesView::setLayout (const Layout& newLayout)
     }
 
     resized(); // lays out the new Lanes, and updates Zoom for them
+}
+
+void LanesView::setLayoutEditable (bool shouldBeEditable)
+{
+    layoutEditable = shouldBeEditable;
+
+    if (! layoutEditable)
+        dividerDrag.reset();
+
+    setMouseCursor (juce::MouseCursor::NormalCursor);
 }
 
 void LanesView::setAmplitudeScale (AmplitudeScale scale, DecibelFloor floor)
@@ -179,8 +207,37 @@ juce::Rectangle<int> LanesView::playheadArea (std::optional<double> fraction) co
     return { x - 2, 0, 4, getHeight() };
 }
 
+int LanesView::getLanesHeight() const noexcept
+{
+    return std::max (0, getHeight() - dividerHeight * std::max (0, (int) laneList.size() - 1));
+}
+
+std::optional<size_t> LanesView::dividerAt (float y) const
+{
+    if (! layoutEditable)
+        return std::nullopt;
+
+    // Each divider lies just below the Lane above it.
+    for (size_t i = 0; i + 1 < laneList.size(); ++i)
+        if (const auto top = laneList[i]->getBottom(); y >= (float) (top - dividerGrabMargin) && y < (float) (top + dividerHeight + dividerGrabMargin))
+            return i;
+
+    return std::nullopt;
+}
+
+void LanesView::mouseMove (const juce::MouseEvent& event)
+{
+    setMouseCursor (dividerAt (event.position.y).has_value() ? juce::MouseCursor::UpDownResizeCursor : juce::MouseCursor::NormalCursor);
+}
+
 void LanesView::mouseDown (const juce::MouseEvent& event)
 {
+    if (const auto divider = dividerAt (event.position.y))
+    {
+        dividerDrag = DividerDrag { *divider, layout, event.position.y };
+        return; // never seeks
+    }
+
     if (onSeek == nullptr || getWidth() <= 0)
         return;
 
@@ -188,9 +245,32 @@ void LanesView::mouseDown (const juce::MouseEvent& event)
         onSeek (*time);
 }
 
+void LanesView::mouseDrag (const juce::MouseEvent& event)
+{
+    if (! dividerDrag.has_value())
+        return;
+
+    applyLayout (dividerDrag->layoutAtStart.withDividerDragged (getLanesHeight(), dividerDrag->dividerIndex,
+                                                                juce::roundToInt (event.position.y - dividerDrag->startY), minimumLaneHeight));
+}
+
+void LanesView::mouseUp (const juce::MouseEvent& event)
+{
+    if (! dividerDrag.has_value())
+        return;
+
+    const auto changed = layout != dividerDrag->layoutAtStart;
+    dividerDrag.reset();
+    mouseMove (event); // the mouse may have left the divider's grab area, held back by the minimum height
+
+    // Once per drag, not on every mouse move.
+    if (changed && onLayoutChanged != nullptr)
+        onLayoutChanged (layout);
+}
+
 void LanesView::mouseWheelMove (const juce::MouseEvent& event, const juce::MouseWheelDetails& wheel)
 {
-    if (! canZoom())
+    if (! canZoom() || dividerDrag.has_value()) // dragging a divider never zooms or scrolls
         return;
 
     if (event.mods.isCommandDown())
@@ -211,6 +291,9 @@ void LanesView::mouseWheelMove (const juce::MouseEvent& event, const juce::Mouse
 
 void LanesView::mouseMagnify (const juce::MouseEvent& event, float scaleFactor)
 {
+    if (dividerDrag.has_value())
+        return;
+
     change ([&] (Lanes& shared) { shared.zoomAt (scaleFactor, fractionAtX (event.position.x)); });
 }
 
@@ -234,18 +317,12 @@ void LanesView::resized()
 {
     // Stacked top to bottom with a divider between each two, sharing the rest of the height by their shares.
     auto area = getLocalBounds();
-    area.removeFromBottom (dividerHeight * std::max (0, (int) laneList.size() - 1));
-    juce::int64 sharesLeft = 0; // 64 bits, as the height times a share may not fit in an int
-
-    for (const auto& laneLayout : layout.getLanes())
-        sharesLeft += laneLayout.heightShare;
+    const auto heights = layout.getLaneHeights (getLanesHeight());
 
     for (size_t i = 0; i < laneList.size(); ++i)
     {
-        const auto share = layout.getLanes()[i].heightShare;
-        laneList[i]->setBounds (area.removeFromTop ((int) (area.getHeight() * share / sharesLeft)));
-        sharesLeft -= share;
-        area.translate (0, dividerHeight);
+        laneList[i]->setBounds (area.removeFromTop (heights[i]));
+        area.removeFromTop (dividerHeight);
     }
 
     // Keeps the Visible Range, re-applying the deepest limit to the new width; the Playhead moves with the width.

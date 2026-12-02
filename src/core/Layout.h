@@ -43,6 +43,16 @@ public:
     /** The Lanes, top to bottom. */
     const std::vector<LaneLayout>& getLanes() const noexcept { return lanes; }
 
+    /** The height of each Lane, top to bottom, when they share this total height (in pixels, not counting the
+        dividers) by their height shares. Adds up to the total height exactly. */
+    std::vector<int> getLaneHeights (int totalHeight) const;
+
+    /** This Layout after dragging the divider below the Lane at dividerIndex (top is 0) by this distance, down
+        when positive, with the Lanes sharing this total height as in getLaneHeights(). Height moves only between
+        the two Lanes beside the divider, and stops where either would be shorter than minimumHeight; the
+        other Lanes keep their heights. The heights stay proportions: they scale with the total height. */
+    Layout withDividerDragged (int totalHeight, size_t dividerIndex, int distance, int minimumHeight) const;
+
     bool operator== (const Layout&) const = default;
 
 private:

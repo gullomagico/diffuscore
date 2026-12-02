@@ -10,6 +10,11 @@ namespace diffuscore
     (ADR-0007, core Lanes). Their Layers draw from the shared SourceAnalyses. Draws the Playhead across every Lane, and handles the mouse over all of them: a click reports where in the
     Source it landed through onSeek.
 
+    While the Layout is editable (setLayoutEditable()), dragging the divider between two Lanes moves height between
+    them alone, never making either shorter than a minimum (about 32 pixels), and reports the new Layout through
+    onLayoutChanged once the drag ends. The heights stay proportions, so a resized window scales every Lane; in a
+    window too small for every Lane to have the minimum, they all shrink in proportion.
+
     Zoom and scroll become available as soon as any Lane can draw (ADR-0007), starting from the whole
     Source; a Lane still being analysed shows its own progress meanwhile. Ctrl/Cmd + wheel and pinch zoom around
     the mouse; horizontal scroll and Shift + wheel move the Visible Range. Until then, the Playhead and clicks
@@ -29,9 +34,16 @@ public:
     explicit LanesView (SourceAnalyses& analyses);
     ~LanesView() override;
 
-    /** Builds the Lanes from this Layout, each under a thin divider, if it differs from the current one.
-        The Visible Range, Follow and the Playhead stay as they were. */
+    /** Builds the Lanes from this Layout, each under a thin divider, if it differs from the current one; when
+        only the heights differ, the Lanes are kept and only laid out again. The Visible Range, Follow and the
+        Playhead stay as they were. A drag of a divider under way is abandoned. */
     void setLayout (const Layout& layout);
+
+    /** Whether the performer may drag the dividers; a drag under way is abandoned when switched off. */
+    void setLayoutEditable (bool shouldBeEditable);
+
+    /** Called with the new Layout when the performer has finished dragging a divider, if the heights changed. */
+    std::function<void (const Layout&)> onLayoutChanged;
 
     /** How the Waveform maps amplitude to height, in every Layer that shows it, including Lanes built later. */
     void setAmplitudeScale (AmplitudeScale scale, DecibelFloor floor);
@@ -44,7 +56,8 @@ public:
         It is also hidden while outside the Visible Range; with Follow on, the Visible Range moves to show it. */
     void setPlayhead (std::optional<double> secondsInSource);
 
-    /** Called on a click with the time in the Source under the mouse, in seconds. */
+    /** Called on a click with the time in the Source under the mouse, in seconds; never for a click on a divider
+        while the Layout is editable. */
     std::function<void (double secondsInSource)> onSeek;
 
     /** The Visible Range (the whole Source until zoom is available), or none without a Source. */
@@ -83,7 +96,10 @@ public:
     void paint (juce::Graphics& g) override;
     void paintOverChildren (juce::Graphics& g) override;
     void resized() override;
+    void mouseMove (const juce::MouseEvent& event) override;
     void mouseDown (const juce::MouseEvent& event) override;
+    void mouseDrag (const juce::MouseEvent& event) override;
+    void mouseUp (const juce::MouseEvent& event) override;
     void mouseWheelMove (const juce::MouseEvent& event, const juce::MouseWheelDetails& wheel) override;
     void mouseMagnify (const juce::MouseEvent& event, float scaleFactor) override;
 
@@ -94,15 +110,31 @@ private:
 
     /** Applies a change to the shared state, then tells the Lanes and listeners what it changed. */
     void change (const std::function<void (Lanes&)>& changeLanes);
+    /** setLayout(), without ending a drag of a divider: for the drag itself. */
+    void applyLayout (const Layout& newLayout);
     void updateWidths();
     void updateCanZoom();
     double fractionAtX (float x) const noexcept;
     juce::Rectangle<int> playheadArea (std::optional<double> fraction) const;
+    /** The height the Lanes share, without the dividers between them. */
+    int getLanesHeight() const noexcept;
+    /** The divider whose grab area is under this y, while the Layout is editable: the index of the Lane above it. */
+    std::optional<size_t> dividerAt (float y) const;
+
+    /** A drag of a divider under way. */
+    struct DividerDrag
+    {
+        size_t dividerIndex;
+        Layout layoutAtStart; // the drag always starts from it, so rounding never builds up over many mouse moves
+        float startY;
+    };
 
     SourceAnalyses& analyses;
     Lanes lanes;
     Layout layout = Layout::getDefault();
     std::vector<std::unique_ptr<Lane>> laneList; // top to bottom, as in layout
+    bool layoutEditable = false;
+    std::optional<DividerDrag> dividerDrag;
     AmplitudeScale amplitudeScale = AmplitudeScale::linear;
     DecibelFloor decibelFloor = DecibelFloor::minus60;
     // What the Lanes and listeners were last told, so they hear only of changes.

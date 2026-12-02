@@ -110,6 +110,8 @@ MainComponent::MainComponent (juce::ApplicationCommandManager& commandManager)
         overview.setVisibleRange (lanesView.getVisibleRange());
     };
     lanesView.onSeek = [this] (double seconds) { seekToTime (seconds); };
+    lanesView.onLayoutChanged = [this] (const Layout& layout) { layoutChanged (layout); };
+    lanesView.setLayoutEditable (isLayoutEditable());
     lanesView.onCanZoomChanged = [this] { commands.commandStatusChanged(); };
     lanesView.onFollowingChanged = [this] { commands.commandStatusChanged(); }; // updates the Follow button and menu tick
     analyses.addListener (*this);
@@ -217,6 +219,22 @@ void MainComponent::applyPreferences()
     lanesView.setFollowStyle (preferences.editor.style, preferences.editor.playheadFraction);
     lanesView.setAmplitudeScale (preferences.amplitudeScale, preferences.decibelFloor);
     lanesView.setLayout (preferences.layout);
+}
+
+bool MainComponent::isLayoutEditable() const noexcept
+{
+    // Editor mode is the only mode so far; Performance mode will lock the Layout (ADR-0008).
+    return true;
+}
+
+void MainComponent::layoutChanged (const Layout& layout)
+{
+    preferences.layout = layout;
+    savePreferences();
+
+    if (preferencesWindow != nullptr)
+        if (auto* content = dynamic_cast<PreferencesComponent*> (preferencesWindow->getContentComponent()))
+            content->setLayout (layout);
 }
 
 void MainComponent::savePreferences()

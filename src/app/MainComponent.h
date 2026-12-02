@@ -87,6 +87,9 @@ private:
     void showPreferences();
     void applyPreferences();
     void savePreferences();
+    /** The one place that decides whether the performer may change the Layout. */
+    bool isLayoutEditable() const noexcept;
+    void layoutChanged (const Layout& layout);
     void switchDeviceToSourceRate();
     void updatePlayability();
     bool isPlayable() const noexcept { return source != nullptr && ! playbackRefusal.has_value(); }
