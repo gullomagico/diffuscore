@@ -4,6 +4,7 @@ add_library(diffuscore_core STATIC
     AvailableMemory.cpp
     Follow.cpp
     Lanes.cpp
+    Layout.cpp
     Overview.cpp
     Preferences.cpp
     SourceLoading.cpp

@@ -6,8 +6,8 @@
 
 namespace diffuscore
 {
-/** The Lanes, stacked top to bottom, sharing one Visible Range, Follow and Playhead (ADR-0007, core Lanes).
-    Draws the Playhead across every Lane, and handles the mouse over all of them: a click reports where in the
+/** The Lanes, stacked top to bottom as the Layout says, sharing one Visible Range, Follow and Playhead
+    (ADR-0007, core Lanes). Their Layers draw from the shared SourceAnalyses. Draws the Playhead across every Lane, and handles the mouse over all of them: a click reports where in the
     Source it landed through onSeek.
 
     Zoom and scroll become available as soon as any Lane can draw (ADR-0007), starting from the whole
@@ -21,18 +21,23 @@ namespace diffuscore
     Follow keeps the Playhead in view as it moves, by page turn or continuous scrolling (setFollowStyle()). It is
     on for every new Source; any scroll or zoom by hand (here, or through the zoom and move functions below)
     switches it off. */
-class LanesView final : public juce::Component
+class LanesView final : public juce::Component,
+                        private SourceAnalyses::Listener
 {
 public:
-    LanesView();
+    /** Starts with the default Layout. analyses must outlive this LanesView; whoever owns it sets its Source. */
+    explicit LanesView (SourceAnalyses& analyses);
     ~LanesView() override;
 
-    /** Adds a Lane below the others, under a thin divider. It must outlive this LanesView.
-        heightShare: its share of the height, relative to the other Lanes' shares. */
-    void addLane (Lane& lane, int heightShare);
+    /** Builds the Lanes from this Layout, each under a thin divider, if it differs from the current one.
+        The Visible Range, Follow and the Playhead stay as they were. */
+    void setLayout (const Layout& layout);
 
-    /** Shows this Source in every Lane, or clears them when nullptr. Each Lane stops its work on the previous
-        Source first, so call setSource (nullptr) before destroying the Source shown. */
+    /** How the Waveform maps amplitude to height, in every Layer that shows it, including Lanes built later. */
+    void setAmplitudeScale (AmplitudeScale scale, DecibelFloor floor);
+
+    /** Maps the Lanes over this Source, from the whole Source with Follow on, or over nothing when nullptr.
+        The Lanes draw it once the SourceAnalyses have analysed it. */
     void setSource (const Source* source);
 
     /** Moves the Playhead to this time in the Source, in seconds, or hides it.
@@ -83,6 +88,10 @@ public:
     void mouseMagnify (const juce::MouseEvent& event, float scaleFactor) override;
 
 private:
+    // SourceAnalyses::Listener
+    void analysisResultsChanged() override;
+    void analysisProgressChanged() override;
+
     /** Applies a change to the shared state, then tells the Lanes and listeners what it changed. */
     void change (const std::function<void (Lanes&)>& changeLanes);
     void updateWidths();
@@ -90,14 +99,12 @@ private:
     double fractionAtX (float x) const noexcept;
     juce::Rectangle<int> playheadArea (std::optional<double> fraction) const;
 
-    struct LaneInView
-    {
-        Lane* lane = nullptr;
-        int heightShare = 1;
-    };
-
+    SourceAnalyses& analyses;
     Lanes lanes;
-    std::vector<LaneInView> laneList; // top to bottom
+    Layout layout = Layout::getDefault();
+    std::vector<std::unique_ptr<Lane>> laneList; // top to bottom, as in layout
+    AmplitudeScale amplitudeScale = AmplitudeScale::linear;
+    DecibelFloor decibelFloor = DecibelFloor::minus60;
     // What the Lanes and listeners were last told, so they hear only of changes.
     std::optional<VisibleRange> notifiedRange;
     std::optional<double> paintedPlayhead; // as a fraction of the width

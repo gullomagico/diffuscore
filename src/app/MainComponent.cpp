@@ -104,8 +104,6 @@ MainComponent::MainComponent (juce::ApplicationCommandManager& commandManager)
     addAndMakeVisible (overview);
     addAndMakeVisible (timeRuler);
     addAndMakeVisible (lanesView);
-    lanesView.addLane (waveformLane, 1);    // a quarter of the height above the Spectrogram
-    lanesView.addLane (spectrogramLane, 3); // the other three quarters
     lanesView.onVisibleRangeChanged = [this]
     {
         timeRuler.setVisibleRange (lanesView.getVisibleRange());
@@ -114,7 +112,7 @@ MainComponent::MainComponent (juce::ApplicationCommandManager& commandManager)
     lanesView.onSeek = [this] (double seconds) { seekToTime (seconds); };
     lanesView.onCanZoomChanged = [this] { commands.commandStatusChanged(); };
     lanesView.onFollowingChanged = [this] { commands.commandStatusChanged(); }; // updates the Follow button and menu tick
-    spectrogramLane.onSpectrogramChanged = [this] { overview.setSpectrogram (spectrogramLane.getSpectrogram()); };
+    analyses.addListener (*this);
     overview.onMoveVisibleRange = [this] (double startSeconds) { lanesView.moveVisibleRangeTo (startSeconds); };
 
     for (auto* button : { &playPauseButton, &stopButton, &followButton })
@@ -143,6 +141,7 @@ MainComponent::MainComponent (juce::ApplicationCommandManager& commandManager)
 MainComponent::~MainComponent()
 {
     delete preferencesWindow.getComponent(); // its content calls back into this component
+    analyses.removeListener (*this);
     stopTimer();
     deviceManager.removeChangeListener (this);
     deviceManager.removeAudioCallback (this);
@@ -214,9 +213,10 @@ void MainComponent::showPreferences()
 
 void MainComponent::applyPreferences()
 {
-    // Editor mode is the only mode so far; the Amplitude scale is shared by both.
+    // Editor mode is the only mode so far; the Amplitude scale and the Layout are shared by both.
     lanesView.setFollowStyle (preferences.editor.style, preferences.editor.playheadFraction);
-    waveformLane.setAmplitudeScale (preferences.amplitudeScale, preferences.decibelFloor);
+    lanesView.setAmplitudeScale (preferences.amplitudeScale, preferences.decibelFloor);
+    lanesView.setLayout (preferences.layout);
 }
 
 void MainComponent::savePreferences()
@@ -307,6 +307,11 @@ juce::String MainComponent::describeElapsedAndTotal() const
 
     return describeDuration ((double) transport.getPosition() / source->sampleRate)
          + " / " + describeDuration (source->getDurationSeconds());
+}
+
+void MainComponent::analysisResultsChanged()
+{
+    overview.setSpectrogram (analyses.getSpectrogram());
 }
 
 void MainComponent::timerCallback()
@@ -660,11 +665,13 @@ void MainComponent::loadingFinished (juce::File file, SourceLoadResult result)
     {
         // Neither the audio callback nor the analysis may touch the old Source once it is destroyed.
         deviceManager.removeAudioCallback (this);
+        analyses.setSource (nullptr);
         lanesView.setSource (nullptr);
         source = std::move (result.source);
         transport.setSource (source.get());
         sourceSampleRate = source->sampleRate;
         lanesView.setSource (source.get());
+        analyses.setSource (source.get());
 
         switchDeviceToSourceRate();
         deviceManager.addAudioCallback (this); // after the switch, so audioDeviceAboutToStart() sees the new rate

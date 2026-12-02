@@ -16,7 +16,8 @@ constexpr int labelWidth = 280;
 constexpr int controlWidth = 240;
 constexpr int rowGap = 8;
 constexpr int sectionGap = 20;
-constexpr int numRows = 6; // two headings, each followed by two settings, with a rowGap below every row but the last in each section
+constexpr int numRows = 8;     // three headings: two followed by two settings, the last by one
+constexpr int numSections = 3; // a rowGap below every row but the last in each section, a sectionGap between sections
 } // namespace
 
 PreferencesComponent::PreferencesComponent (const Preferences& initial)
@@ -50,19 +51,26 @@ PreferencesComponent::PreferencesComponent (const Preferences& initial)
 
     decibelFloorBox.onChange = [this] { changed(); };
 
-    for (auto* heading : { &editorModeHeading, &waveformHeading })
+    resetLayoutButton.onClick = [this]
+    {
+        preferences.layout = Layout::getDefault();
+        reportChange();
+    };
+
+    for (auto* heading : { &editorModeHeading, &waveformHeading, &layoutHeading })
         heading->setFont (juce::FontOptions (16.0f).withStyle ("Bold"));
 
-    for (auto* label : { &editorModeHeading, &followStyleLabel, &playheadPositionLabel, &waveformHeading, &amplitudeScaleLabel, &decibelFloorLabel })
+    for (auto* label : { &editorModeHeading, &followStyleLabel, &playheadPositionLabel, &waveformHeading, &amplitudeScaleLabel, &decibelFloorLabel, &layoutHeading, &resetLayoutLabel })
         addAndMakeVisible (label);
 
     addAndMakeVisible (followStyleBox);
     addAndMakeVisible (playheadPositionSlider);
     addAndMakeVisible (amplitudeScaleBox);
     addAndMakeVisible (decibelFloorBox);
+    addAndMakeVisible (resetLayoutButton);
     updateEnablement();
 
-    setSize (2 * margin + labelWidth + controlWidth, 2 * margin + numRows * rowHeight + (numRows - 2) * rowGap + sectionGap);
+    setSize (2 * margin + labelWidth + controlWidth, 2 * margin + numRows * rowHeight + (numRows - numSections) * rowGap + (numSections - 1) * sectionGap);
 }
 
 void PreferencesComponent::changed()
@@ -79,7 +87,11 @@ void PreferencesComponent::changed()
         preferences.decibelFloor = allDecibelFloors[index];
 
     updateEnablement();
+    reportChange();
+}
 
+void PreferencesComponent::reportChange()
+{
     if (onChange != nullptr)
         onChange (preferences);
 }
@@ -123,5 +135,13 @@ void PreferencesComponent::resized()
     auto floorRow = area.removeFromTop (rowHeight);
     decibelFloorLabel.setBounds (floorRow.removeFromLeft (labelWidth));
     decibelFloorBox.setBounds (floorRow);
+
+    area.removeFromTop (sectionGap);
+    layoutHeading.setBounds (area.removeFromTop (rowHeight));
+    area.removeFromTop (rowGap);
+
+    auto resetRow = area.removeFromTop (rowHeight);
+    resetLayoutLabel.setBounds (resetRow.removeFromLeft (labelWidth));
+    resetLayoutButton.setBounds (resetRow);
 }
 } // namespace diffuscore

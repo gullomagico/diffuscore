@@ -14,38 +14,67 @@ constexpr int dividerHeight = 2;
 const juce::Colour dividerColour { 0xff3a3a44 };
 } // namespace
 
-LanesView::LanesView() = default;
+LanesView::LanesView (SourceAnalyses& analysesToDraw)
+    : analyses (analysesToDraw)
+{
+    analyses.addListener (*this);
+    setLayout (Layout::getDefault());
+}
 
 LanesView::~LanesView()
 {
-    for (auto& entry : laneList)
-        entry.lane->onCanDrawChanged = nullptr;
+    analyses.removeListener (*this);
 }
 
-void LanesView::addLane (Lane& lane, int heightShare)
+void LanesView::setLayout (const Layout& newLayout)
 {
-    jassert (heightShare > 0);
-    laneList.push_back ({ &lane, heightShare });
-    addAndMakeVisible (lane);
-    lane.onCanDrawChanged = [this] { change ([this] (Lanes&) { updateCanZoom(); }); };
-    lane.setVisibleRange (lanes.getVisibleRange());
-    resized();
+    if (newLayout == layout && ! laneList.empty())
+        return;
+
+    layout = newLayout;
+    laneList.clear();
+
+    for (const auto& laneLayout : layout.getLanes())
+    {
+        auto& lane = *laneList.emplace_back (std::make_unique<Lane> (analyses, laneLayout));
+        lane.setAmplitudeScale (amplitudeScale, decibelFloor);
+        lane.setVisibleRange (lanes.getVisibleRange());
+        addAndMakeVisible (lane);
+    }
+
+    resized(); // lays out the new Lanes, and updates Zoom for them
+}
+
+void LanesView::setAmplitudeScale (AmplitudeScale scale, DecibelFloor floor)
+{
+    amplitudeScale = scale;
+    decibelFloor = floor;
+
+    for (auto& lane : laneList)
+        lane->setAmplitudeScale (scale, floor);
 }
 
 void LanesView::setSource (const Source* source)
 {
-    for (auto& entry : laneList)
-        entry.lane->setSource (nullptr); // every Lane stops its work on the previous Source before the next starts
-
-    change ([this, source] (Lanes& shared)
+    change ([source] (Lanes& shared)
             {
                 // The widths come from updateWidths() as soon as the Visible Range exists.
                 shared.setSource (source != nullptr ? std::optional (source->getDurationSeconds()) : std::nullopt, 0.0, 0.0);
             });
+}
 
-    if (source != nullptr)
-        for (auto& entry : laneList)
-            entry.lane->setSource (source);
+void LanesView::analysisResultsChanged()
+{
+    for (auto& lane : laneList)
+        lane->analysisResultsChanged();
+
+    change ([this] (Lanes&) { updateCanZoom(); });
+}
+
+void LanesView::analysisProgressChanged()
+{
+    for (auto& lane : laneList)
+        lane->analysisProgressChanged();
 }
 
 void LanesView::change (const std::function<void (Lanes&)>& changeLanes)
@@ -58,8 +87,8 @@ void LanesView::change (const std::function<void (Lanes&)>& changeLanes)
     {
         notifiedRange = range;
 
-        for (auto& entry : laneList)
-            entry.lane->setVisibleRange (range);
+        for (auto& lane : laneList)
+            lane->setVisibleRange (range);
 
         if (onVisibleRangeChanged != nullptr)
             onVisibleRangeChanged();
@@ -92,8 +121,8 @@ void LanesView::change (const std::function<void (Lanes&)>& changeLanes)
 void LanesView::updateCanZoom()
 {
     // As soon as any Lane can draw: the others may still be analysing, each showing its own progress.
-    lanes.setZoomAvailable (std::any_of (laneList.begin(), laneList.end(), [] (const LaneInView& entry)
-                                         { return entry.lane->canDraw(); }));
+    lanes.setZoomAvailable (std::any_of (laneList.begin(), laneList.end(), [] (const auto& lane)
+                                         { return lane->canDraw(); }));
 }
 
 void LanesView::updateWidths()
@@ -206,20 +235,22 @@ void LanesView::resized()
     // Stacked top to bottom with a divider between each two, sharing the rest of the height by their shares.
     auto area = getLocalBounds();
     area.removeFromBottom (dividerHeight * std::max (0, (int) laneList.size() - 1));
-    auto sharesLeft = 0;
+    juce::int64 sharesLeft = 0; // 64 bits, as the height times a share may not fit in an int
 
-    for (const auto& entry : laneList)
-        sharesLeft += entry.heightShare;
+    for (const auto& laneLayout : layout.getLanes())
+        sharesLeft += laneLayout.heightShare;
 
-    for (auto& entry : laneList)
+    for (size_t i = 0; i < laneList.size(); ++i)
     {
-        entry.lane->setBounds (area.removeFromTop (area.getHeight() * entry.heightShare / sharesLeft));
-        sharesLeft -= entry.heightShare;
+        const auto share = layout.getLanes()[i].heightShare;
+        laneList[i]->setBounds (area.removeFromTop ((int) (area.getHeight() * share / sharesLeft)));
+        sharesLeft -= share;
         area.translate (0, dividerHeight);
     }
 
     // Keeps the Visible Range, re-applying the deepest limit to the new width; the Playhead moves with the width.
+    // Zoom is updated too, for when the Lanes were rebuilt from a new Layout.
     paintedPlayhead.reset();
-    change ([] (Lanes&) {});
+    change ([this] (Lanes&) { updateCanZoom(); });
 }
 } // namespace diffuscore

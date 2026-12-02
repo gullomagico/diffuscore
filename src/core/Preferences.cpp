@@ -46,6 +46,93 @@ DecibelFloor readDecibelFloor (const juce::PropertySet& settings)
     return Preferences {}.decibelFloor;
 }
 
+// The Layout as text: the Lanes top to bottom, separated by ";", each as "<height share>:<Layers in drawing order>"
+// with the Layers separated by ",", e.g. "1:waveform;3:spectrogram".
+const juce::String layoutKey = "layout";
+
+struct LayerName
+{
+    LayerKind kind;
+    const char* name;
+};
+
+constexpr LayerName layerNames[] {
+    { LayerKind::waveform, "waveform" },
+    { LayerKind::waveformLeft, "waveformLeft" },
+    { LayerKind::waveformRight, "waveformRight" },
+    { LayerKind::spectrogram, "spectrogram" },
+};
+
+juce::String toText (LayerKind kind)
+{
+    for (const auto& entry : layerNames)
+        if (entry.kind == kind)
+            return entry.name;
+
+    jassertfalse;
+    return {};
+}
+
+std::optional<LayerKind> layerFromText (const juce::String& text)
+{
+    for (const auto& entry : layerNames)
+        if (text == entry.name)
+            return entry.kind;
+
+    return std::nullopt;
+}
+
+juce::String toText (const Layout& layout)
+{
+    juce::StringArray lanes;
+
+    for (const auto& lane : layout.getLanes())
+    {
+        juce::StringArray layers;
+
+        for (const auto kind : lane.layers)
+            layers.add (toText (kind));
+
+        lanes.add (juce::String (lane.heightShare) + ":" + layers.joinIntoString (","));
+    }
+
+    return lanes.joinIntoString (";");
+}
+
+std::optional<Layout> layoutFromText (const juce::String& text)
+{
+    std::vector<LaneLayout> lanes;
+
+    for (const auto& laneText : juce::StringArray::fromTokens (text, ";", {}))
+    {
+        const auto share = laneText.upToFirstOccurrenceOf (":", false, false);
+
+        if (! laneText.contains (":") || share.isEmpty() || ! share.containsOnly ("0123456789") || share.length() > 6)
+            return std::nullopt;
+
+        LaneLayout lane { share.getIntValue(), {} };
+
+        for (const auto& layerText : juce::StringArray::fromTokens (laneText.fromFirstOccurrenceOf (":", false, false), ",", {}))
+        {
+            const auto kind = layerFromText (layerText);
+
+            if (! kind.has_value())
+                return std::nullopt;
+
+            lane.layers.push_back (*kind);
+        }
+
+        lanes.push_back (std::move (lane));
+    }
+
+    return Layout::make (std::move (lanes)); // none if the Layout breaks a rule
+}
+
+Layout readLayout (const juce::PropertySet& settings)
+{
+    return layoutFromText (settings.getValue (layoutKey)).value_or (Layout::getDefault());
+}
+
 FollowPreferences readFollow (const juce::PropertySet& settings, const FollowKeys& keys)
 {
     FollowPreferences follow;
@@ -72,6 +159,7 @@ Preferences readPreferences (const juce::PropertySet& settings)
     preferences.editor = readFollow (settings, editorKeys);
     preferences.amplitudeScale = readAmplitudeScale (settings);
     preferences.decibelFloor = readDecibelFloor (settings);
+    preferences.layout = readLayout (settings);
     return preferences;
 }
 
@@ -80,5 +168,6 @@ void writePreferences (const Preferences& preferences, juce::PropertySet& settin
     writeFollow (preferences.editor, settings, editorKeys);
     settings.setValue (amplitudeScaleKey, preferences.amplitudeScale == AmplitudeScale::decibel ? decibelValue : linearValue);
     settings.setValue (decibelFloorKey, static_cast<int> (preferences.decibelFloor));
+    settings.setValue (layoutKey, toText (preferences.layout));
 }
 } // namespace diffuscore

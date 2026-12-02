@@ -62,6 +62,32 @@ TEST_CASE ("Preferences that are not valid in the settings are replaced by a val
             CHECK (readPreferences (settings).decibelFloor == DecibelFloor::minus60);
         }
     }
+
+    SECTION ("A Layout that cannot be read, or that breaks a rule of every Layout: the default")
+    {
+        for (const auto* stored : {
+                 "",                             // no Lanes
+                 "1:waveform;",                  // an empty Lane
+                 "1:",                           // a Lane with no Layers
+                 "1:waveform,,spectrogram",      // an empty Layer
+                 "1:waveform,waveform",          // the same Layer twice in a Lane
+                 "1:waveform,spectrogram",       // the Spectrogram not at the bottom
+                 "0:waveform",                   // a share that is not positive
+                 "-1:waveform",                  //
+                 "1.5:waveform",                 // a share that is not a whole number
+                 ":waveform",                    // no share
+                 "waveform",                     //
+                 "99999999999:waveform",         // a share too large
+                 "1:waveform;3:sonogram",        // an unknown Layer
+                 "1:Waveform",                   //
+                 " 1:waveform",                  //
+                 "1:waveform:spectrogram" })     //
+        {
+            settings.setValue ("layout", stored);
+            CAPTURE (stored);
+            CHECK (readPreferences (settings).layout == Layout::getDefault());
+        }
+    }
 }
 
 TEST_CASE ("A fresh install's Waveform Preferences: the Linear Amplitude scale, with a Decibel floor of −60 dBFS", "[preferences]")
@@ -92,4 +118,34 @@ TEST_CASE ("The Waveform Preferences survive being saved and read back, leaving 
         CHECK (readBack.editor.style == FollowStyle::continuousScrolling);
         CHECK_THAT (readBack.editor.playheadFraction, WithinAbs (0.6, 1e-9));
     }
+}
+
+TEST_CASE ("A fresh install's Layout: the default, a Waveform Lane above a Spectrogram Lane", "[preferences]")
+{
+    const juce::PropertySet empty;
+    CHECK (readPreferences (empty).layout == Layout::getDefault());
+}
+
+TEST_CASE ("The Layout survives being saved and read back, leaving the other Preferences as they were", "[preferences]")
+{
+    const auto layout = Layout::make ({
+        { 2, { LayerKind::waveformLeft } },
+        { 1, { LayerKind::waveformRight, LayerKind::waveform } },
+        { 4, { LayerKind::spectrogram, LayerKind::waveformLeft, LayerKind::waveformRight } },
+        { 1, { LayerKind::spectrogram } },
+    });
+    REQUIRE (layout.has_value());
+
+    Preferences chosen;
+    chosen.layout = *layout;
+    chosen.amplitudeScale = AmplitudeScale::decibel;
+    chosen.editor.style = FollowStyle::continuousScrolling;
+
+    juce::PropertySet settings;
+    writePreferences (chosen, settings);
+    const auto readBack = readPreferences (settings);
+
+    CHECK (readBack.layout == *layout);
+    CHECK (readBack.amplitudeScale == AmplitudeScale::decibel);
+    CHECK (readBack.editor.style == FollowStyle::continuousScrolling);
 }

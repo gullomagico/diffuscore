@@ -6,18 +6,18 @@ juce_add_gui_app(DiffuScore
 
 target_sources(DiffuScore PRIVATE
     Lane.cpp
+    Layer.cpp
     LanesView.cpp
     Main.cpp
     MainWindow.cpp
     MainComponent.cpp
     OverviewView.cpp
     PreferencesComponent.cpp
+    SourceAnalyses.cpp
     SourceLoadingWindow.cpp
     SpectrogramImage.cpp
-    SpectrogramLane.cpp
     TimeRulerView.cpp
-    WaveformImage.cpp
-    WaveformLane.cpp)
+    WaveformImage.cpp)
 
 target_compile_definitions(DiffuScore PRIVATE
     JUCE_APPLICATION_NAME_STRING="$<TARGET_PROPERTY:DiffuScore,JUCE_PRODUCT_NAME>"

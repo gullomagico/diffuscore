@@ -2,9 +2,8 @@
 
 #include "LanesView.h"
 #include "OverviewView.h"
-#include "SpectrogramLane.h"
+#include "SourceAnalyses.h"
 #include "TimeRulerView.h"
-#include "WaveformLane.h"
 
 #include <Preferences.h>
 #include <SourceLoading.h>
@@ -18,13 +17,14 @@ namespace diffuscore
 class SourceLoadingWindow;
 
 /** The content of the main window: holds the Source, opens files by menu or drag-and-drop,
-    shows only an invitation to open one until a Source is loaded, then shows the Source in Lanes (the Waveform above the Spectrogram) under a time ruler and the Overview, following the Playhead (Follow) as the Preferences say, and its details in the bottom bar. Owns the audio device,
+    shows only an invitation to open one until a Source is loaded, then shows the Source in Lanes (as the Layout Preference arranges them) under a time ruler and the Overview, following the Playhead (Follow) as the Preferences say, and its details in the bottom bar. Owns the audio device,
     switched to the Source's sample rate on load (ADR-0002), and plays the Source to it through the Transport. */
 class MainComponent final : public juce::Component,
                             public juce::ApplicationCommandTarget,
                             public juce::FileDragAndDropTarget,
                             private juce::AudioIODeviceCallback,
                             private juce::ChangeListener,
+                            private SourceAnalyses::Listener,
                             private juce::Timer
 {
 public:
@@ -74,6 +74,9 @@ private:
     // ChangeListener: the audio device changed
     void changeListenerCallback (juce::ChangeBroadcaster* source) override;
 
+    // SourceAnalyses::Listener: gives the Overview the Spectrogram
+    void analysisResultsChanged() override;
+
     // Timer: follows the Transport with the playhead, the elapsed time and the Play/Pause button
     void timerCallback() override;
     void updateTransportDisplay();
@@ -107,11 +110,10 @@ private:
     Transport transport;                         // plays source; the audio callback is removed whenever source changes
     std::atomic<double> sourceSampleRate { 0.0 }; // for audioDeviceAboutToStart(), whichever thread calls it
     std::optional<juce::String> playbackRefusal;  // why the loaded Source can't play on the current device
-    WaveformLane waveformLane;       // after source: destroyed first, so its analysis stops before the Source goes
-    SpectrogramLane spectrogramLane; // likewise
-    LanesView lanesView;     // after the Lanes it stacks, so destroyed before them
-    TimeRulerView timeRuler; // above the Lanes, spanning the same x range
-    OverviewView overview;   // above the time ruler; after spectrogramLane, so destroyed before the Spectrogram it shows
+    SourceAnalyses analyses; // after source: destroyed first, so the analyses stop before the Source goes
+    LanesView lanesView { analyses }; // after the analyses its Lanes draw from, so destroyed before them
+    TimeRulerView timeRuler;          // above the Lanes, spanning the same x range
+    OverviewView overview;            // above the time ruler; after analyses, so destroyed before the Spectrogram it shows
     std::unique_ptr<SourceLoadingWindow> loadingWindow;
     std::unique_ptr<juce::FileChooser> fileChooser;
     juce::Component::SafePointer<juce::DialogWindow> preferencesWindow; // at most one; closed with this component

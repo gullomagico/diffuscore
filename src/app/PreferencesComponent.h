@@ -11,7 +11,8 @@ namespace diffuscore
 
     First the settings of each mode. For now, Editor mode only: how Follow moves the Visible Range, and where the
     Playhead stays with continuous scrolling (only editable with continuous scrolling). Then the Waveform, shared by
-    both modes: its Amplitude scale, and the Decibel floor (only editable with the Decibel scale). */
+    both modes: its Amplitude scale, and the Decibel floor (only editable with the Decibel scale). Last, the Layout,
+    also shared by both modes: Reset Layout restores the default Layout. */
 class PreferencesComponent final : public juce::Component
 {
 public:
@@ -24,6 +25,7 @@ public:
 
 private:
     void changed();
+    void reportChange();
     void updateEnablement();
 
     Preferences preferences;
@@ -37,6 +39,9 @@ private:
     juce::ComboBox amplitudeScaleBox;
     juce::Label decibelFloorLabel { {}, "Decibel floor" };
     juce::ComboBox decibelFloorBox;
+    juce::Label layoutHeading { {}, "Layout" };
+    juce::Label resetLayoutLabel { {}, "Back to the Waveform Lane above the Spectrogram Lane" };
+    juce::TextButton resetLayoutButton { "Reset Layout" };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PreferencesComponent)
 };
