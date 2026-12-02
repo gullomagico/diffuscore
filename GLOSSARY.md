@@ -39,11 +39,19 @@ _Avoid_: Player, deck
 ## Display
 
 **Lane**:
-One horizontal band of the main window showing the Source over time, stacked with the others under the time ruler: the Waveform Lane above the Spectrogram Lane. Every Lane shows the same Visible Range (see ADR-0007).
+One horizontal band of the main window showing the Source over time through one or more Layers, stacked with the others under the time ruler as the Layout sets. Every Lane shows the same Visible Range (see ADR-0007). A Lane whose only Layer is the Waveform is called the Waveform Lane, and likewise for the Spectrogram.
 _Avoid_: Section, panel, track, row
 
+**Layer**:
+One display drawn in a Lane: the Waveform, the Waveform of one Channel, or the Spectrogram. A Lane draws its Layers on top of each other; most Lanes have only one.
+_Avoid_: Overlay, display, view
+
+**Layout**:
+The performer's arrangement of the Lanes: which Lanes there are, their order and heights, and each one's Layers. One Preference shared by both modes, so the Score looks the same in rehearsal and in concert; by default, a Waveform Lane above a Spectrogram Lane.
+_Avoid_: Arrangement, preset, view
+
 **Waveform**:
-The amplitude of each Channel of a Source over time, as shown in the main window. For stereo, L's magnitude rises above a zero line and R's falls below it, each in its own colour; for mono, the single Channel's signed waveform fills the whole height. How height maps to amplitude is set by the Amplitude scale, with full scale at the edge.
+The amplitude of each Channel of a Source over time, as shown in the main window. For stereo, L's magnitude rises above a zero line and R's falls below it, each in its own colour; for mono, the single Channel's signed waveform fills the whole height. How height maps to amplitude is set by the Amplitude scale, with full scale at the edge. A Layer can also show the Waveform of a single Channel of a stereo Source, drawn like mono.
 _Avoid_: Oscillogram, envelope, peaks
 
 **Amplitude scale**:
