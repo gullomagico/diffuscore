@@ -1,6 +1,7 @@
 #include "LanesView.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 namespace diffuscore
@@ -14,6 +15,8 @@ constexpr int dividerHeight = 2;
 constexpr int dividerGrabMargin = 3; // around the divider, which is too thin to grab alone
 constexpr int minimumLaneHeight = 32; // when dragging a divider
 const juce::Colour dividerColour { 0xff3a3a44 };
+// In the order the Lane menu lists them.
+constexpr std::array allLayerKinds { LayerKind::waveform, LayerKind::waveformLeft, LayerKind::waveformRight, LayerKind::spectrogram };
 
 juce::String describeLayer (LayerKind kind)
 {
@@ -253,12 +256,8 @@ std::optional<size_t> LanesView::laneAt (float y) const
 
 void LanesView::showLaneMenu (size_t laneIndex)
 {
-    std::vector<LayerKind> kinds { LayerKind::waveform };
-
-    if (sourceIsStereo)
-        kinds.insert (kinds.end(), { LayerKind::waveformLeft, LayerKind::waveformRight });
-
-    kinds.push_back (LayerKind::spectrogram);
+    const auto& lane = layout.getLanes()[laneIndex];
+    const auto isOffered = [this] (LayerKind kind) { return sourceIsStereo || ! getSingleChannel (kind, 2).has_value(); };
 
     // What each item does to the Layout, by item ID - 1 (0 is no choice).
     std::vector<std::function<Layout (const Layout&)>> choices;
@@ -270,14 +269,35 @@ void LanesView::showLaneMenu (size_t laneIndex)
 
     juce::PopupMenu addAbove, addBelow;
 
-    for (const auto kind : kinds)
+    for (const auto kind : allLayerKinds)
     {
+        if (! isOffered (kind))
+            continue;
+
         addAbove.addItem (addChoice ([=] (const Layout& l) { return l.withLaneAdded (laneIndex, LanePosition::above, kind); }), describeLayer (kind));
         addBelow.addItem (addChoice ([=] (const Layout& l) { return l.withLaneAdded (laneIndex, LanePosition::below, kind); }), describeLayer (kind));
     }
 
     const auto numLanes = layout.getLanes().size();
     juce::PopupMenu menu;
+    menu.addSectionHeader ("Layers");
+
+    for (const auto kind : allLayerKinds)
+    {
+        const auto ticked = lane.has (kind);
+
+        // Waveform L and R are for a stereo Source, though a Lane that has one can always drop it.
+        if (! isOffered (kind) && ! ticked)
+            continue;
+
+        // The last Layer stays: a Lane is never empty.
+        const auto enabled = ! ticked || lane.layers.size() > 1;
+        menu.addItem (addChoice ([=] (const Layout& l)
+                                 { return ticked ? l.withLayerRemoved (laneIndex, kind) : l.withLayerAdded (laneIndex, kind); }),
+                      describeLayer (kind), enabled, ticked);
+    }
+
+    menu.addSeparator();
     menu.addSubMenu ("Add Lane above", addAbove);
     menu.addSubMenu ("Add Lane below", addBelow);
     menu.addSeparator();

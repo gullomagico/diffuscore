@@ -33,16 +33,12 @@ juce::Image renderWaveformImage (const Waveform& waveform, const VisibleRange& r
 {
     jassert (! singleChannel.has_value() || (*singleChannel >= 0 && *singleChannel < waveform.numChannels));
 
-    juce::Image image (juce::Image::RGB, width, height, false);
-
-    {
-        juce::Graphics g (image);
-        g.fillAll (waveformColours::background);
-    }
+    // Transparent but for the Waveform and the zero line, so the Layers under it show through.
+    juce::Image image (juce::Image::ARGB, width, height, true);
 
     const juce::Image::BitmapData pixels (image, juce::Image::BitmapData::readWrite);
     const auto middle = height / 2;
-    fillRows (pixels, 0, middle, middle + 1, waveformColours::background.overlaidWith (waveformColours::zeroLine));
+    fillRows (pixels, 0, middle, middle + 1, waveformColours::zeroLine);
 
     for (int x = 1; x < width; ++x)
         std::copy_n (pixels.getPixelPointer (0, middle), pixels.pixelStride, pixels.getPixelPointer (x, middle));

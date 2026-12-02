@@ -15,8 +15,9 @@ namespace diffuscore
     onLayoutChanged once the drag ends. The heights stay proportions, so a resized window scales every Lane; in a
     window too small for every Lane to have the minimum, they all shrink in proportion.
 
-    While the Layout is editable, a context click (right-click) on a Lane opens the Lane menu: add a Lane above or
-    below it (of one Layer chosen in a submenu, at half its height), move it up or down, or remove it. Each change is
+    While the Layout is editable, a context click (right-click) on a Lane opens the Lane menu: tick or untick its
+    Layers (Waveform L and R only for a stereo Source; never the Lane's last Layer), add a Lane above or below it (of
+    one Layer chosen in a submenu, at half its height), move it up or down, or remove it. Each change is
     reported through onLayoutChanged at once. A context click never seeks, editable or not.
 
     Zoom and scroll become available as soon as any Lane can draw (ADR-0007), starting from the whole

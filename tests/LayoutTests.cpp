@@ -245,3 +245,71 @@ TEST_CASE ("On a mono Source, Waveform L and Waveform R both show the Mono Chann
     CHECK (getSingleChannel (LayerKind::waveformRight, 1) == 0);
     CHECK_FALSE (getSingleChannel (LayerKind::waveform, 1).has_value());
 }
+
+TEST_CASE ("Adding a Waveform Layer to a Lane draws it on top of the Lane's Layers", "[layout]")
+{
+    const auto layout = Layout::make ({ { 1, { LayerKind::waveform } }, { 3, { LayerKind::spectrogram, LayerKind::waveformLeft } } });
+    REQUIRE (layout.has_value());
+
+    const auto added = layout->withLayerAdded (1, LayerKind::waveformRight);
+
+    REQUIRE (added.getLanes().size() == 2);
+    CHECK (added.getLanes()[0] == layout->getLanes()[0]);
+    CHECK (added.getLanes()[1].heightShare == 3);
+    CHECK (added.getLanes()[1].layers == std::vector { LayerKind::spectrogram, LayerKind::waveformLeft, LayerKind::waveformRight });
+}
+
+TEST_CASE ("Adding the Spectrogram to a Lane puts it underneath the Lane's other Layers", "[layout]")
+{
+    const auto layout = Layout::make ({ { 1, { LayerKind::waveformLeft, LayerKind::waveformRight } } });
+    REQUIRE (layout.has_value());
+
+    CHECK (layout->withLayerAdded (0, LayerKind::spectrogram).getLanes()[0].layers
+           == std::vector { LayerKind::spectrogram, LayerKind::waveformLeft, LayerKind::waveformRight });
+}
+
+TEST_CASE ("Adding a Layer a Lane already has, or to a Lane that is not there, leaves the Layout unchanged", "[layout]")
+{
+    const auto layout = Layout::make ({ { 1, { LayerKind::spectrogram, LayerKind::waveform } } });
+    REQUIRE (layout.has_value());
+
+    CHECK (layout->withLayerAdded (0, LayerKind::waveform) == *layout);
+    CHECK (layout->withLayerAdded (0, LayerKind::spectrogram) == *layout);
+    CHECK (layout->withLayerAdded (1, LayerKind::waveformLeft) == *layout);
+}
+
+TEST_CASE ("Removing a Layer from a Lane leaves its other Layers in order", "[layout]")
+{
+    const auto layout = Layout::make ({ { 1, { LayerKind::waveform } },
+                                        { 3, { LayerKind::spectrogram, LayerKind::waveformLeft, LayerKind::waveformRight } } });
+    REQUIRE (layout.has_value());
+
+    const auto withoutLeft = layout->withLayerRemoved (1, LayerKind::waveformLeft);
+    CHECK (withoutLeft.getLanes()[0] == layout->getLanes()[0]);
+    CHECK (withoutLeft.getLanes()[1].heightShare == 3);
+    CHECK (withoutLeft.getLanes()[1].layers == std::vector { LayerKind::spectrogram, LayerKind::waveformRight });
+
+    CHECK (layout->withLayerRemoved (1, LayerKind::spectrogram).getLanes()[1].layers
+           == std::vector { LayerKind::waveformLeft, LayerKind::waveformRight });
+}
+
+TEST_CASE ("A Lane's only Layer cannot be removed", "[layout]")
+{
+    const auto layout = Layout::make ({ { 1, { LayerKind::waveform } }, { 1, { LayerKind::spectrogram, LayerKind::waveform } } });
+    REQUIRE (layout.has_value());
+
+    CHECK (layout->withLayerRemoved (0, LayerKind::waveform) == *layout);
+
+    const auto onlySpectrogram = layout->withLayerRemoved (1, LayerKind::waveform);
+    CHECK (onlySpectrogram.getLanes()[1].layers == std::vector { LayerKind::spectrogram });
+    CHECK (onlySpectrogram.withLayerRemoved (1, LayerKind::spectrogram) == onlySpectrogram);
+}
+
+TEST_CASE ("Removing a Layer a Lane does not have, or from a Lane that is not there, leaves the Layout unchanged", "[layout]")
+{
+    const auto layout = Layout::make ({ { 1, { LayerKind::spectrogram, LayerKind::waveform } } });
+    REQUIRE (layout.has_value());
+
+    CHECK (layout->withLayerRemoved (0, LayerKind::waveformLeft) == *layout);
+    CHECK (layout->withLayerRemoved (1, LayerKind::waveform) == *layout);
+}

@@ -22,8 +22,9 @@ const juce::Colour zeroLine = juce::Colours::white.withAlpha (0.2f);
 /** The colour this Channel is drawn in: L's (also the Mono Channel's) or R's. */
 juce::Colour getChannelColour (int channel);
 
-/** Draws the Waveform over this range of the Source into an opaque image of this size, in physical pixels,
-    one pixel column per Waveform column, over a faint zero line, with height mapped from amplitude by the
+/** Draws the Waveform over this range of the Source into an image of this size, in physical pixels, transparent
+    elsewhere (to draw over waveformColours::background or another Layer), one pixel column per Waveform column,
+    over a faint zero line, with height mapped from amplitude by the
     Amplitude scale (and, for Decibel, the Decibel floor) and full scale at the edge.
     Stereo: L's magnitude rises above the zero line through the middle and R's falls below it, each half
     reaching full scale at its edge. Mono, Linear: the signed waveform (min to max) fills the whole height.

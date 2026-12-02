@@ -30,6 +30,9 @@ struct LaneLayout
     int heightShare = 1;
     std::vector<LayerKind> layers;
 
+    /** Whether this Lane draws a Layer of this kind. */
+    bool has (LayerKind kind) const;
+
     bool operator== (const LaneLayout&) const = default;
 };
 
@@ -81,6 +84,16 @@ public:
     /** This Layout without the Lane at laneIndex, the others sharing its height by their own shares; unchanged
         when it is the only Lane (a Layout always has one), or if there is no Lane at laneIndex. */
     Layout withLaneRemoved (size_t laneIndex) const;
+
+    /** This Layout with a Layer of this kind added to the Lane at laneIndex: a Waveform Layer on top of the Lane's
+        Layers, the Spectrogram at the bottom (it is opaque). Unchanged if the Lane already has it, or if there is
+        no Lane at laneIndex. */
+    Layout withLayerAdded (size_t laneIndex, LayerKind kind) const;
+
+    /** This Layout without the Layer of this kind in the Lane at laneIndex, its other Layers keeping their order.
+        Unchanged when it is the Lane's only Layer (a Lane always has one), when the Lane does not have it, or if
+        there is no Lane at laneIndex. */
+    Layout withLayerRemoved (size_t laneIndex, LayerKind kind) const;
 
     bool operator== (const Layout&) const = default;
 

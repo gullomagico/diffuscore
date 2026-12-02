@@ -45,6 +45,11 @@ Layout::Layout (std::vector<LaneLayout> lanesTopToBottom)
 {
 }
 
+bool LaneLayout::has (LayerKind kind) const
+{
+    return std::find (layers.begin(), layers.end(), kind) != layers.end();
+}
+
 std::optional<int> getSingleChannel (LayerKind kind, int numChannels)
 {
     switch (kind)
@@ -171,5 +176,28 @@ Layout Layout::withLaneRemoved (size_t laneIndex) const
     auto removed = lanes;
     removed.erase (removed.begin() + (std::ptrdiff_t) laneIndex);
     return Layout { withSmallestShares (std::move (removed)) };
+}
+
+Layout Layout::withLayerAdded (size_t laneIndex, LayerKind kind) const
+{
+    if (laneIndex >= lanes.size() || lanes[laneIndex].has (kind))
+        return *this;
+
+    auto added = lanes;
+    auto& layers = added[laneIndex].layers;
+    layers.insert (kind == LayerKind::spectrogram ? layers.begin() : layers.end(), kind);
+    return Layout { std::move (added) };
+}
+
+Layout Layout::withLayerRemoved (size_t laneIndex, LayerKind kind) const
+{
+    // Never empty, so every Lane has something to draw.
+    if (laneIndex >= lanes.size() || lanes[laneIndex].layers.size() <= 1)
+        return *this;
+
+    auto removed = lanes;
+    auto& layers = removed[laneIndex].layers;
+    layers.erase (std::remove (layers.begin(), layers.end(), kind), layers.end());
+    return Layout { std::move (removed) };
 }
 } // namespace diffuscore

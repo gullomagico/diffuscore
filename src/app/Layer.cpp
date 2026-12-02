@@ -35,8 +35,9 @@ private:
     std::optional<VisibleRange> imageRange; // the Visible Range the image was rendered for
 };
 
-/** The Waveform: of every Channel, with "L" / "R" labels in its left corner for a stereo Source; or of one
-    Channel (Waveform L or R), drawn like mono in that Channel's colour, with its label for a stereo Source. */
+/** The Waveform: of every Channel, with "L" / "R" labels in its left corners for a stereo Source; or of one
+    Channel (Waveform L or R), drawn like mono in that Channel's colour, with its label in the same corner for a
+    stereo Source. */
 class WaveformLayer final : public Layer
 {
 public:
@@ -77,7 +78,8 @@ public:
         if (singleChannel.has_value())
         {
             g.setColour (getChannelColour (*singleChannel));
-            g.drawText (*singleChannel == 0 ? "L" : "R", labels, juce::Justification::topLeft);
+            // Where the Waveform of every Channel puts it, so Waveform L and R in one Lane keep apart.
+            g.drawText (*singleChannel == 0 ? "L" : "R", labels, *singleChannel == 0 ? juce::Justification::topLeft : juce::Justification::bottomLeft);
             return;
         }
 

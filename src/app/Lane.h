@@ -5,7 +5,8 @@
 namespace diffuscore
 {
 /** One Lane: a horizontal band showing the Source over the Visible Range through its Layers, drawn on top of each
-    other in the Layout's order, stacked with the others in a LanesView.
+    other in the Layout's order, stacked with the others in a LanesView. Waveform Layers over the Spectrogram are
+    drawn partly transparent, so it shows through them.
     A Lane only draws; the LanesView owns the Visible Range, Follow and the Playhead (ADR-0007), handles zoom,
     scroll and clicks over every Lane, and draws the Playhead across all of them. So a Lane never receives mouse
     events itself.
@@ -42,6 +43,7 @@ private:
 
     const SourceAnalyses& analyses;
     std::vector<std::unique_ptr<Layer>> layers; // in drawing order: the first at the bottom
+    bool layersOverSpectrogram = false; // all but the first, drawn translucent
     std::optional<VisibleRange> visibleRange;
     double progress = 0.0;
     juce::ProgressBar progressBar { progress };

@@ -4,6 +4,13 @@
 
 namespace diffuscore
 {
+namespace
+{
+// How opaque a Waveform Layer is when drawn over the Spectrogram, so the Spectrogram shows through it. Fixed for
+// now: no Preference until a visual review, along with the colours.
+constexpr float waveformOpacityOverSpectrogram = 0.65f;
+} // namespace
+
 Lane::Lane (const SourceAnalyses& analysesToDraw, const LaneLayout& layout)
     : analyses (analysesToDraw)
 {
@@ -11,6 +18,9 @@ Lane::Lane (const SourceAnalyses& analysesToDraw, const LaneLayout& layout)
 
     for (const auto kind : layout.layers)
         layers.push_back (makeLayer (kind));
+
+    // The Spectrogram is always the bottom Layer, so every other Layer is drawn over it.
+    layersOverSpectrogram = layout.has (LayerKind::spectrogram);
 
     // The LanesView handles the mouse over every Lane; a Lane's own children (the progress bar) still catch clicks.
     setInterceptsMouseClicks (false, true);
@@ -88,8 +98,19 @@ void Lane::paint (juce::Graphics& g)
     if (! visibleRange.has_value() || area.isEmpty() || ! canDraw())
         return;
 
-    for (auto& layer : layers)
-        layer->paint (g, area, analyses, *visibleRange);
+    for (size_t i = 0; i < layers.size(); ++i)
+    {
+        if (i == 0 || ! layersOverSpectrogram)
+        {
+            layers[i]->paint (g, area, analyses, *visibleRange);
+            continue;
+        }
+
+        // The whole Layer at once, labels included, so its own overlapping parts do not add up.
+        g.beginTransparencyLayer (waveformOpacityOverSpectrogram);
+        layers[i]->paint (g, area, analyses, *visibleRange);
+        g.endTransparencyLayer();
+    }
 }
 
 void Lane::resized()
