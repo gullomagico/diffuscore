@@ -14,6 +14,21 @@ constexpr int dividerHeight = 2;
 constexpr int dividerGrabMargin = 3; // around the divider, which is too thin to grab alone
 constexpr int minimumLaneHeight = 32; // when dragging a divider
 const juce::Colour dividerColour { 0xff3a3a44 };
+
+juce::String describeLayer (LayerKind kind)
+{
+    switch (kind)
+    {
+        case LayerKind::waveform: return "Waveform";
+        case LayerKind::waveformLeft: return "Waveform L";
+        case LayerKind::waveformRight: return "Waveform R";
+        case LayerKind::spectrogram: return "Spectrogram";
+    }
+
+    jassertfalse;
+    return {};
+}
+
 } // namespace
 
 LanesView::LanesView (SourceAnalyses& analysesToDraw)
@@ -84,6 +99,8 @@ void LanesView::setAmplitudeScale (AmplitudeScale scale, DecibelFloor floor)
 
 void LanesView::setSource (const Source* source)
 {
+    sourceIsStereo = source != nullptr && source->getNumChannels() == 2;
+
     change ([source] (Lanes& shared)
             {
                 // The widths come from updateWidths() as soon as the Visible Range exists.
@@ -225,6 +242,74 @@ std::optional<size_t> LanesView::dividerAt (float y) const
     return std::nullopt;
 }
 
+std::optional<size_t> LanesView::laneAt (float y) const
+{
+    for (size_t i = 0; i < laneList.size(); ++i)
+        if (y >= (float) laneList[i]->getY() && y < (float) laneList[i]->getBottom())
+            return i;
+
+    return std::nullopt;
+}
+
+void LanesView::showLaneMenu (size_t laneIndex)
+{
+    std::vector<LayerKind> kinds { LayerKind::waveform };
+
+    if (sourceIsStereo)
+        kinds.insert (kinds.end(), { LayerKind::waveformLeft, LayerKind::waveformRight });
+
+    kinds.push_back (LayerKind::spectrogram);
+
+    // What each item does to the Layout, by item ID - 1 (0 is no choice).
+    std::vector<std::function<Layout (const Layout&)>> choices;
+    const auto addChoice = [&choices] (std::function<Layout (const Layout&)> choice)
+    {
+        choices.push_back (std::move (choice));
+        return (int) choices.size();
+    };
+
+    juce::PopupMenu addAbove, addBelow;
+
+    for (const auto kind : kinds)
+    {
+        addAbove.addItem (addChoice ([=] (const Layout& l) { return l.withLaneAdded (laneIndex, LanePosition::above, kind); }), describeLayer (kind));
+        addBelow.addItem (addChoice ([=] (const Layout& l) { return l.withLaneAdded (laneIndex, LanePosition::below, kind); }), describeLayer (kind));
+    }
+
+    const auto numLanes = layout.getLanes().size();
+    juce::PopupMenu menu;
+    menu.addSubMenu ("Add Lane above", addAbove);
+    menu.addSubMenu ("Add Lane below", addBelow);
+    menu.addSeparator();
+    menu.addItem (addChoice ([=] (const Layout& l) { return l.withLaneMovedUp (laneIndex); }), "Move up", laneIndex > 0);
+    menu.addItem (addChoice ([=] (const Layout& l) { return l.withLaneMovedDown (laneIndex); }), "Move down", laneIndex + 1 < numLanes);
+    menu.addSeparator();
+    menu.addItem (addChoice ([=] (const Layout& l) { return l.withLaneRemoved (laneIndex); }), "Remove Lane", numLanes > 1);
+
+    menu.showMenuAsync (juce::PopupMenu::Options(), [safeThis = juce::Component::SafePointer (this), choices, layoutAtOpen = layout] (int result)
+                        {
+                            if (result > 0 && safeThis != nullptr)
+                                safeThis->applyLaneMenuChoice (layoutAtOpen, choices[(size_t) result - 1] (layoutAtOpen));
+                        });
+}
+
+void LanesView::applyLaneMenuChoice (const Layout& layoutAtOpen, const Layout& newLayout)
+{
+    // The Layout may have changed while the menu was open (Reset Layout, say), and the choice was made for the
+    // Lanes the performer saw.
+    if (layout != layoutAtOpen || ! layoutEditable || newLayout == layoutAtOpen)
+        return;
+
+    setLayout (newLayout);
+    notifyLayoutChanged();
+}
+
+void LanesView::notifyLayoutChanged()
+{
+    if (onLayoutChanged != nullptr)
+        onLayoutChanged (layout);
+}
+
 void LanesView::mouseMove (const juce::MouseEvent& event)
 {
     setMouseCursor (dividerAt (event.position.y).has_value() ? juce::MouseCursor::UpDownResizeCursor : juce::MouseCursor::NormalCursor);
@@ -232,6 +317,14 @@ void LanesView::mouseMove (const juce::MouseEvent& event)
 
 void LanesView::mouseDown (const juce::MouseEvent& event)
 {
+    if (event.mods.isPopupMenu())
+    {
+        if (const auto lane = layoutEditable ? laneAt (event.position.y) : std::nullopt)
+            showLaneMenu (*lane);
+
+        return; // never seeks
+    }
+
     if (const auto divider = dividerAt (event.position.y))
     {
         dividerDrag = DividerDrag { *divider, layout, event.position.y };
@@ -264,8 +357,8 @@ void LanesView::mouseUp (const juce::MouseEvent& event)
     mouseMove (event); // the mouse may have left the divider's grab area, held back by the minimum height
 
     // Once per drag, not on every mouse move.
-    if (changed && onLayoutChanged != nullptr)
-        onLayoutChanged (layout);
+    if (changed)
+        notifyLayoutChanged();
 }
 
 void LanesView::mouseWheelMove (const juce::MouseEvent& event, const juce::MouseWheelDetails& wheel)

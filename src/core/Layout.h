@@ -28,6 +28,13 @@ struct LaneLayout
     bool operator== (const LaneLayout&) const = default;
 };
 
+/** Where a new Lane goes, next to the Lane it is added beside. */
+enum class LanePosition
+{
+    above,
+    below
+};
+
 /** The performer's arrangement of the Lanes, top to bottom (ADR-0008). Always valid: see make(). */
 class Layout
 {
@@ -52,6 +59,23 @@ public:
         the two Lanes beside the divider, and stops where either would be shorter than minimumHeight; the
         other Lanes keep their heights. The heights stay proportions: they scale with the total height. */
     Layout withDividerDragged (int totalHeight, size_t dividerIndex, int distance, int minimumHeight) const;
+
+    /** This Layout with a new Lane of this one Layer added above or below the Lane at neighbourIndex (top is 0),
+        taking half that Lane's height, which keeps the other half; the other Lanes keep theirs. Unchanged if there
+        is no Lane at neighbourIndex. */
+    Layout withLaneAdded (size_t neighbourIndex, LanePosition position, LayerKind layer) const;
+
+    /** This Layout with the Lane at laneIndex swapped with the one above it, each keeping its height and Layers;
+        unchanged for the top Lane, or if there is no Lane at laneIndex. */
+    Layout withLaneMovedUp (size_t laneIndex) const;
+
+    /** This Layout with the Lane at laneIndex swapped with the one below it, each keeping its height and Layers;
+        unchanged for the bottom Lane, or if there is no Lane at laneIndex. */
+    Layout withLaneMovedDown (size_t laneIndex) const;
+
+    /** This Layout without the Lane at laneIndex, the others sharing its height by their own shares; unchanged
+        when it is the only Lane (a Layout always has one), or if there is no Lane at laneIndex. */
+    Layout withLaneRemoved (size_t laneIndex) const;
 
     bool operator== (const Layout&) const = default;
 

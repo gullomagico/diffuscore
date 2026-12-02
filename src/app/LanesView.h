@@ -15,6 +15,10 @@ namespace diffuscore
     onLayoutChanged once the drag ends. The heights stay proportions, so a resized window scales every Lane; in a
     window too small for every Lane to have the minimum, they all shrink in proportion.
 
+    While the Layout is editable, a context click (right-click) on a Lane opens the Lane menu: add a Lane above or
+    below it (of one Layer chosen in a submenu, at half its height), move it up or down, or remove it. Each change is
+    reported through onLayoutChanged at once. A context click never seeks, editable or not.
+
     Zoom and scroll become available as soon as any Lane can draw (ADR-0007), starting from the whole
     Source; a Lane still being analysed shows its own progress meanwhile. Ctrl/Cmd + wheel and pinch zoom around
     the mouse; horizontal scroll and Shift + wheel move the Visible Range. Until then, the Playhead and clicks
@@ -39,10 +43,12 @@ public:
         Playhead stay as they were. A drag of a divider under way is abandoned. */
     void setLayout (const Layout& layout);
 
-    /** Whether the performer may drag the dividers; a drag under way is abandoned when switched off. */
+    /** Whether the performer may drag the dividers and open the Lane menu; a drag under way is abandoned when
+        switched off. */
     void setLayoutEditable (bool shouldBeEditable);
 
-    /** Called with the new Layout when the performer has finished dragging a divider, if the heights changed. */
+    /** Called with the new Layout when the performer has finished dragging a divider, if the heights changed, and
+        on every change made through the Lane menu. */
     std::function<void (const Layout&)> onLayoutChanged;
 
     /** How the Waveform maps amplitude to height, in every Layer that shows it, including Lanes built later. */
@@ -56,8 +62,8 @@ public:
         It is also hidden while outside the Visible Range; with Follow on, the Visible Range moves to show it. */
     void setPlayhead (std::optional<double> secondsInSource);
 
-    /** Called on a click with the time in the Source under the mouse, in seconds; never for a click on a divider
-        while the Layout is editable. */
+    /** Called on a click with the time in the Source under the mouse, in seconds; never for a context click, nor
+        for a click on a divider while the Layout is editable. */
     std::function<void (double secondsInSource)> onSeek;
 
     /** The Visible Range (the whole Source until zoom is available), or none without a Source. */
@@ -120,6 +126,13 @@ private:
     int getLanesHeight() const noexcept;
     /** The divider whose grab area is under this y, while the Layout is editable: the index of the Lane above it. */
     std::optional<size_t> dividerAt (float y) const;
+    /** The Lane under this y, top is 0; none over a divider. */
+    std::optional<size_t> laneAt (float y) const;
+    /** Opens the Lane menu for the Lane at laneIndex, applying and reporting the change chosen. */
+    void showLaneMenu (size_t laneIndex);
+    /** Applies and reports a Layout chosen in the Lane menu, unless the Layout has changed since it opened. */
+    void applyLaneMenuChoice (const Layout& layoutAtOpen, const Layout& newLayout);
+    void notifyLayoutChanged();
 
     /** A drag of a divider under way. */
     struct DividerDrag
@@ -134,6 +147,7 @@ private:
     Layout layout = Layout::getDefault();
     std::vector<std::unique_ptr<Lane>> laneList; // top to bottom, as in layout
     bool layoutEditable = false;
+    bool sourceIsStereo = false; // the Lane menu offers Waveform L and R only for a stereo Source
     std::optional<DividerDrag> dividerDrag;
     AmplitudeScale amplitudeScale = AmplitudeScale::linear;
     DecibelFloor decibelFloor = DecibelFloor::minus60;

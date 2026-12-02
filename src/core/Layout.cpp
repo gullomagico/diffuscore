@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <limits>
+#include <numeric>
 
 namespace diffuscore
 {
@@ -19,6 +21,22 @@ bool isValid (const LaneLayout& lane)
     // Opaque, so it would hide any Layer drawn before it.
     const auto spectrogram = std::find (lane.layers.begin(), lane.layers.end(), LayerKind::spectrogram);
     return spectrogram == lane.layers.end() || spectrogram == lane.layers.begin();
+}
+
+/** The same Lanes with their shares divided by their greatest common divisor: the same heights, in smaller
+    numbers, so doubling them to split one stays far from overflowing. */
+std::vector<LaneLayout> withSmallestShares (std::vector<LaneLayout> lanes)
+{
+    auto divisor = 0;
+
+    for (const auto& lane : lanes)
+        divisor = std::gcd (divisor, lane.heightShare);
+
+    if (divisor > 1)
+        for (auto& lane : lanes)
+            lane.heightShare /= divisor;
+
+    return lanes;
 }
 } // namespace
 
@@ -90,5 +108,55 @@ Layout Layout::withDividerDragged (int totalHeight, size_t dividerIndex, int dis
         resized[i].heightShare = std::max (1, heights[i]);
 
     return Layout { std::move (resized) };
+}
+
+Layout Layout::withLaneAdded (size_t neighbourIndex, LanePosition position, LayerKind layer) const
+{
+    if (neighbourIndex >= lanes.size())
+        return *this;
+
+    auto added = lanes;
+
+    // An odd share has no exact half, so every share doubles first, keeping the proportions; unless that would
+    // overflow, when the halves differ by one share in a huge total (and a share of 1 is not split at all).
+    const auto canDouble = std::all_of (added.begin(), added.end(), [] (const auto& lane)
+                                        { return lane.heightShare <= std::numeric_limits<int>::max() / 2; });
+
+    if (added[neighbourIndex].heightShare % 2 != 0 && canDouble)
+        for (auto& lane : added)
+            lane.heightShare *= 2;
+
+    auto& neighbour = added[neighbourIndex];
+    const auto half = std::max (1, neighbour.heightShare / 2);
+    neighbour.heightShare = std::max (1, neighbour.heightShare - half);
+
+    const auto at = added.begin() + (std::ptrdiff_t) neighbourIndex + (position == LanePosition::below ? 1 : 0);
+    added.insert (at, LaneLayout { half, { layer } });
+    return Layout { withSmallestShares (std::move (added)) };
+}
+
+Layout Layout::withLaneMovedUp (size_t laneIndex) const
+{
+    if (laneIndex == 0 || laneIndex >= lanes.size())
+        return *this;
+
+    auto moved = lanes;
+    std::swap (moved[laneIndex - 1], moved[laneIndex]);
+    return Layout { std::move (moved) };
+}
+
+Layout Layout::withLaneMovedDown (size_t laneIndex) const
+{
+    return laneIndex + 1 < lanes.size() ? withLaneMovedUp (laneIndex + 1) : *this;
+}
+
+Layout Layout::withLaneRemoved (size_t laneIndex) const
+{
+    if (lanes.size() <= 1 || laneIndex >= lanes.size())
+        return *this;
+
+    auto removed = lanes;
+    removed.erase (removed.begin() + (std::ptrdiff_t) laneIndex);
+    return Layout { withSmallestShares (std::move (removed)) };
 }
 } // namespace diffuscore
