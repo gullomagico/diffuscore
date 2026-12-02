@@ -23,9 +23,16 @@ float limitToFullScale (float sample)
 }
 } // namespace
 
-juce::Image renderWaveformImage (const Waveform& waveform, const VisibleRange& range, int width, int height,
-                                 AmplitudeScale scale, DecibelFloor floor)
+juce::Colour getChannelColour (int channel)
 {
+    return channel == 1 ? waveformColours::right : waveformColours::left;
+}
+
+juce::Image renderWaveformImage (const Waveform& waveform, const VisibleRange& range, int width, int height,
+                                 AmplitudeScale scale, DecibelFloor floor, std::optional<int> singleChannel)
+{
+    jassert (! singleChannel.has_value() || (*singleChannel >= 0 && *singleChannel < waveform.numChannels));
+
     juce::Image image (juce::Image::RGB, width, height, false);
 
     {
@@ -44,7 +51,12 @@ juce::Image renderWaveformImage (const Waveform& waveform, const VisibleRange& r
     { return juce::roundToInt (getHeightFraction (magnitude, scale, floor) * (float) rowsToEdge); };
     const auto rowsBelowMiddle = height - middle - 1;
 
-    if (waveform.numChannels >= 2)
+    // One Channel drawn like mono: the given one, or the only one of a mono Source.
+    const auto drawsOneChannel = singleChannel.has_value() || waveform.numChannels == 1;
+    const auto channel = singleChannel.value_or (0);
+    const auto colour = getChannelColour (channel);
+
+    if (! drawsOneChannel && waveform.numChannels >= 2)
     {
         // Each half from the zero line out to its edge: L rows [0, middle), R rows (middle, height).
         const auto left = waveform.getColumns (0, range.getStart(), range.getEnd(), width);
@@ -54,15 +66,15 @@ juce::Image renderWaveformImage (const Waveform& waveform, const VisibleRange& r
         {
             const auto leftRows = rowsFor (left[(size_t) x].getMagnitude(), middle);
             const auto rightRows = rowsFor (right[(size_t) x].getMagnitude(), rowsBelowMiddle);
-            fillRows (pixels, x, middle - leftRows, middle, waveformColours::left);
-            fillRows (pixels, x, middle + 1, middle + 1 + rightRows, waveformColours::right);
+            fillRows (pixels, x, middle - leftRows, middle, getChannelColour (0));
+            fillRows (pixels, x, middle + 1, middle + 1 + rightRows, getChannelColour (1));
         }
     }
-    else if (waveform.numChannels == 1 && scale == AmplitudeScale::decibel)
+    else if (drawsOneChannel && scale == AmplitudeScale::decibel)
     {
         // The magnitude mirrored about the zero line: as many rows above as below (the bottom edge stops a
         // full-scale column one row early when the height is even), and no minimum mark.
-        const auto columns = waveform.getColumns (0, range.getStart(), range.getEnd(), width);
+        const auto columns = waveform.getColumns (channel, range.getStart(), range.getEnd(), width);
 
         for (int x = 0; x < width; ++x)
         {
@@ -71,13 +83,13 @@ juce::Image renderWaveformImage (const Waveform& waveform, const VisibleRange& r
             if (rows == 0)
                 continue; // quieter than the Decibel floor, or too quiet for a row: the zero line shows through
 
-            fillRows (pixels, x, middle - rows, middle + 1 + rows, waveformColours::left);
+            fillRows (pixels, x, middle - rows, middle + 1 + rows, colour);
         }
     }
-    else if (waveform.numChannels == 1)
+    else if (drawsOneChannel)
     {
         // Full scale at the top edge, minus full scale at the bottom edge.
-        const auto columns = waveform.getColumns (0, range.getStart(), range.getEnd(), width);
+        const auto columns = waveform.getColumns (channel, range.getStart(), range.getEnd(), width);
         const auto halfHeight = (float) height / 2.0f;
         const auto rowOf = [halfHeight] (float sample) { return halfHeight - limitToFullScale (sample) * halfHeight; };
 
@@ -90,7 +102,7 @@ juce::Image renderWaveformImage (const Waveform& waveform, const VisibleRange& r
 
             // At least one pixel tall, so a quiet stretch still shows.
             const auto top = (int) std::floor (rowOf (max));
-            fillRows (pixels, x, top, std::max (top + 1, (int) std::ceil (rowOf (min))), waveformColours::left);
+            fillRows (pixels, x, top, std::max (top + 1, (int) std::ceil (rowOf (min))), colour);
         }
     }
 

@@ -45,6 +45,19 @@ Layout::Layout (std::vector<LaneLayout> lanesTopToBottom)
 {
 }
 
+std::optional<int> getSingleChannel (LayerKind kind, int numChannels)
+{
+    switch (kind)
+    {
+        case LayerKind::waveformLeft: return 0;
+        case LayerKind::waveformRight: return numChannels >= 2 ? 1 : 0;
+        case LayerKind::waveform:
+        case LayerKind::spectrogram: return std::nullopt;
+    }
+
+    return std::nullopt;
+}
+
 const Layout& Layout::getDefault()
 {
     static const Layout layout { { { 1, { LayerKind::waveform } }, { 3, { LayerKind::spectrogram } } } };

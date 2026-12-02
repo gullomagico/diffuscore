@@ -18,6 +18,11 @@ enum class LayerKind
     spectrogram
 };
 
+/** The one Channel a Layer of this kind shows, for a Source of this many Channels: L (0) or R (1) for the
+    Waveform of L or of R, or the Mono Channel (0) for either on a mono Source; none for a Layer that does not
+    show a single Channel. */
+std::optional<int> getSingleChannel (LayerKind kind, int numChannels);
+
 /** One Lane of a Layout: its share of the height, relative to the other Lanes', and its Layers in drawing order:
     the first is drawn first, at the bottom, and each next one over it. */
 struct LaneLayout

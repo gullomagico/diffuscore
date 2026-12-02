@@ -35,8 +35,8 @@ private:
     std::optional<VisibleRange> imageRange; // the Visible Range the image was rendered for
 };
 
-/** The Waveform of every Channel, with "L" / "R" labels in its left corner for a stereo Source; or, not drawn
-    yet, the Waveform of one Channel (only its background so far). */
+/** The Waveform: of every Channel, with "L" / "R" labels in its left corner for a stereo Source; or of one
+    Channel (Waveform L or R), drawn like mono in that Channel's colour, with its label for a stereo Source. */
 class WaveformLayer final : public Layer
 {
 public:
@@ -59,22 +59,32 @@ public:
     {
         const auto* waveform = analyses.getWaveform();
 
-        if (waveform == nullptr || kind != LayerKind::waveform)
-            return; // the Waveform of one Channel is drawn from a later version on
+        if (waveform == nullptr)
+            return;
+
+        const auto singleChannel = getSingleChannel (kind, waveform->numChannels);
 
         g.drawImage (image.get (g, area, range, [&] (int width, int height)
-                                { return renderWaveformImage (*waveform, range, width, height, amplitudeScale, decibelFloor); }),
+                                { return renderWaveformImage (*waveform, range, width, height, amplitudeScale, decibelFloor, singleChannel); }),
                      area.toFloat());
 
-        if (waveform->numChannels >= 2)
+        if (waveform->numChannels < 2)
+            return; // the Mono Channel needs no label
+
+        const auto labels = area.reduced (6, 2).removeFromLeft (20);
+        g.setFont (12.0f);
+
+        if (singleChannel.has_value())
         {
-            const auto labels = area.reduced (6, 2).removeFromLeft (20);
-            g.setFont (12.0f);
-            g.setColour (waveformColours::left);
-            g.drawText ("L", labels, juce::Justification::topLeft);
-            g.setColour (waveformColours::right);
-            g.drawText ("R", labels, juce::Justification::bottomLeft);
+            g.setColour (getChannelColour (*singleChannel));
+            g.drawText (*singleChannel == 0 ? "L" : "R", labels, juce::Justification::topLeft);
+            return;
         }
+
+        g.setColour (getChannelColour (0));
+        g.drawText ("L", labels, juce::Justification::topLeft);
+        g.setColour (getChannelColour (1));
+        g.drawText ("R", labels, juce::Justification::bottomLeft);
     }
 
     bool setAmplitudeScale (AmplitudeScale scale, DecibelFloor floor) override

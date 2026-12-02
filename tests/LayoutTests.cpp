@@ -230,3 +230,18 @@ TEST_CASE ("Shares too large to double split into halves one share apart", "[lay
     CHECK (added.getLanes()[1].heightShare == std::numeric_limits<int>::max() / 2);
     CHECK (added.getLanes()[2].heightShare == 2);
 }
+
+TEST_CASE ("Waveform L and Waveform R each show one Channel; the Waveform and the Spectrogram show no single one", "[layout]")
+{
+    CHECK (getSingleChannel (LayerKind::waveformLeft, 2) == 0);
+    CHECK (getSingleChannel (LayerKind::waveformRight, 2) == 1);
+    CHECK_FALSE (getSingleChannel (LayerKind::waveform, 2).has_value());
+    CHECK_FALSE (getSingleChannel (LayerKind::spectrogram, 2).has_value());
+}
+
+TEST_CASE ("On a mono Source, Waveform L and Waveform R both show the Mono Channel", "[layout]")
+{
+    CHECK (getSingleChannel (LayerKind::waveformLeft, 1) == 0);
+    CHECK (getSingleChannel (LayerKind::waveformRight, 1) == 0);
+    CHECK_FALSE (getSingleChannel (LayerKind::waveform, 1).has_value());
+}
