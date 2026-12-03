@@ -37,7 +37,8 @@ private:
 
 /** The Waveform: of every Channel, with "L" / "R" labels in its left corners for a stereo Source; or of one
     Channel (Waveform L or R), drawn like mono, with its label in the same corner for a stereo Source. The Waveform
-    and its labels are in the Layer's colours. */
+    and its labels are in the Layer's colours. Transparent but for the Waveform, its zero line and its labels, so the
+    Layers under it show through. */
 class WaveformLayer final : public Layer
 {
 public:
@@ -66,11 +67,6 @@ public:
             image.forget(); // drawn in the old colours
             imageColours = colours;
         }
-
-        // Opaque: the image is transparent but for the Waveform, so whatever is drawn under this Layer would show
-        // through, not only as the Layer's opacity lets it.
-        g.setColour (waveformColours::background);
-        g.fillRect (area);
 
         g.drawImage (image.get (g, area, range, [&] (int width, int height)
                                 { return renderWaveformImage (*waveform, range, width, height, amplitudeScale, decibelFloor, colours, singleChannel); }),

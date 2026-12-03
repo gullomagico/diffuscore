@@ -27,8 +27,9 @@ public:
     /** Shown on the progress bar while that analysis runs. */
     virtual juce::String describeProgress() const = 0;
 
-    /** Draws this Layer over the Visible Range into the area, opaque, in the colours of layout (its own entry in the
-        Layout); only once isReady(). Its opacity is for the Lane to apply. */
+    /** Draws this Layer over the Visible Range into the area, in the colours of layout (its own entry in the Layout),
+        over whatever is drawn under it, which shows through or not as the kind of Layer says; only once isReady().
+        Its opacity is for the Lane to apply. */
     virtual void paint (juce::Graphics& g, juce::Rectangle<int> area, const LayerLayout& layout, const SourceAnalyses& analyses,
                         const VisibleRange& range) = 0;
 

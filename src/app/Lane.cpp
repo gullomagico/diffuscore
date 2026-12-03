@@ -376,7 +376,7 @@ void Lane::paint (juce::Graphics& g)
         const juce::Graphics::ScopedSaveState state (g);
         g.reduceClipRegion (area);
 
-        // The whole Layer at its opacity in one go, so its own overlapping parts (its background, Waveform and labels)
+        // The whole Layer at its opacity in one go, so its own overlapping parts (such as a Waveform and its labels)
         // do not add up.
         const auto translucent = entry.layout.opacity < 1.0;
 
