@@ -216,10 +216,12 @@ void MainComponent::showPreferences()
 
 void MainComponent::applyPreferences()
 {
-    // Editor mode is the only mode so far; the Amplitude scale and the Layout are shared by both.
+    // Editor mode is the only mode so far; the Amplitude scale, the Layout and the Overview's analysis are shared by both.
     lanesView.setFollowStyle (preferences.editor.style, preferences.editor.playheadFraction);
     lanesView.setAmplitudeScale (preferences.amplitudeScale, preferences.decibelFloor);
     lanesView.setLayout (preferences.layout);
+    overview.setDrawnFrom (preferences.overviewDrawnFrom);
+    overview.setAmplitudeScale (preferences.amplitudeScale, preferences.decibelFloor);
 }
 
 bool MainComponent::isLayoutEditable() const noexcept
@@ -338,7 +340,7 @@ juce::String MainComponent::describeElapsedAndTotal() const
 
 void MainComponent::analysisResultsChanged()
 {
-    overview.setSpectrogram (analyses.getSpectrogram());
+    overview.setAnalyses (analyses.getWaveform(), analyses.getSpectrogram());
 }
 
 void MainComponent::timerCallback()

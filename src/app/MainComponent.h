@@ -75,7 +75,7 @@ private:
     // ChangeListener: the audio device changed
     void changeListenerCallback (juce::ChangeBroadcaster* source) override;
 
-    // SourceAnalyses::Listener: gives the Overview the Spectrogram
+    // SourceAnalyses::Listener: gives the Overview the Waveform and the Spectrogram
     void analysisResultsChanged() override;
 
     // Timer: follows the Transport with the playhead, the elapsed time and the Play/Pause button
@@ -119,7 +119,7 @@ private:
     SourceAnalyses analyses; // after source: destroyed first, so the analyses stop before the Source goes
     LanesView lanesView { analyses }; // after the analyses its Lanes draw from, so destroyed before them
     TimeRulerView timeRuler;          // above the Lanes, spanning the same x range
-    OverviewView overview;            // above the time ruler; after analyses, so destroyed before the Spectrogram it shows
+    OverviewView overview;            // above the time ruler; after analyses, so destroyed before the analyses it shows
     std::unique_ptr<SourceLoadingWindow> loadingWindow;
     std::unique_ptr<juce::FileChooser> fileChooser;
     juce::Component::SafePointer<juce::DialogWindow> preferencesWindow; // at most one; closed with this component

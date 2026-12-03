@@ -54,6 +54,16 @@ TEST_CASE ("Preferences that are not valid in the settings are replaced by a val
         CHECK (readPreferences (settings).amplitudeScale == AmplitudeScale::linear);
     }
 
+    SECTION ("An unknown analysis to draw the Overview from: the Spectrogram")
+    {
+        for (const auto* stored : { "sonogram", "Waveform", " waveform", "" })
+        {
+            settings.setValue ("overviewDrawnFrom", stored);
+            CAPTURE (stored);
+            CHECK (readPreferences (settings).overviewDrawnFrom == OverviewDrawnFrom::spectrogram);
+        }
+    }
+
     SECTION ("A Decibel floor not in the list: −60 dBFS")
     {
         for (const auto* stored : { "-50", "0", "-120", "60", "quiet", "-60.7", "-48dB" })
@@ -242,4 +252,29 @@ TEST_CASE ("A Layout saved by an earlier version, without opacity or colours, lo
     CHECK (layers[0].getChannelColour (0) == 0xff5ec8f0);
     CHECK (layers[0].getChannelColour (1) == 0xfff0a35e);
     CHECK (layers[1].getChannelColour (0) == 0xfff0a35e);
+}
+
+TEST_CASE ("A fresh install's Overview is drawn from the Spectrogram", "[preferences]")
+{
+    const juce::PropertySet empty;
+    CHECK (readPreferences (empty).overviewDrawnFrom == OverviewDrawnFrom::spectrogram);
+}
+
+TEST_CASE ("The Overview drawn from the Waveform survives being saved and read back, leaving the other Preferences as they were", "[preferences]")
+{
+    Preferences chosen;
+    chosen.editor.style = FollowStyle::continuousScrolling;
+    chosen.amplitudeScale = AmplitudeScale::decibel;
+    chosen.decibelFloor = DecibelFloor::minus72;
+    chosen.overviewDrawnFrom = OverviewDrawnFrom::waveform;
+
+    juce::PropertySet settings;
+    writePreferences (chosen, settings);
+    const auto readBack = readPreferences (settings);
+
+    CHECK (readBack.overviewDrawnFrom == OverviewDrawnFrom::waveform);
+    CHECK (readBack.editor.style == FollowStyle::continuousScrolling);
+    CHECK (readBack.amplitudeScale == AmplitudeScale::decibel);
+    CHECK (readBack.decibelFloor == DecibelFloor::minus72);
+    CHECK (readBack.layout == Layout::getDefault());
 }

@@ -1,6 +1,9 @@
 #include "OverviewView.h"
 
 #include "SpectrogramImage.h"
+#include "WaveformImage.h"
+
+#include <Layout.h>
 
 namespace diffuscore
 {
@@ -14,13 +17,75 @@ OverviewView::OverviewView()
     setOpaque (true);
 }
 
-void OverviewView::setSpectrogram (const Spectrogram* analysed)
+void OverviewView::setAnalyses (const Waveform* analysedWaveform, const Spectrogram* analysedSpectrogram)
 {
-    spectrogram = analysed;
+    const auto changesDrawnAnalysis = drawnFrom == OverviewDrawnFrom::waveform ? analysedWaveform != waveform
+                                                                               : analysedSpectrogram != spectrogram;
+    waveform = analysedWaveform;
+    spectrogram = analysedSpectrogram;
+
+    // The other analysis finishing leaves what is drawn, and a press in progress, as they are.
+    if (changesDrawnAnalysis)
+        redraw();
+}
+
+void OverviewView::setDrawnFrom (OverviewDrawnFrom analysis)
+{
+    if (analysis == drawnFrom)
+        return;
+
+    drawnFrom = analysis;
+    redraw();
+}
+
+void OverviewView::setAmplitudeScale (AmplitudeScale scale, DecibelFloor floor)
+{
+    if (scale == amplitudeScale && floor == decibelFloor)
+        return;
+
+    amplitudeScale = scale;
+    decibelFloor = floor;
+
+    if (drawnFrom == OverviewDrawnFrom::waveform)
+    {
+        image = {};
+        repaint();
+    }
+}
+
+bool OverviewView::hasDrawnAnalysis() const noexcept
+{
+    return drawnFrom == OverviewDrawnFrom::waveform ? waveform != nullptr : spectrogram != nullptr;
+}
+
+void OverviewView::redraw()
+{
+    // What is drawn changed, or went: a press in progress ends, as the Overview may no longer take presses.
     image = {};
     drag.reset();
     updateMouseCursor();
     repaint();
+}
+
+juce::Image OverviewView::renderImage (int width, int height) const
+{
+    const VisibleRange wholeSource (visibleRange->getSourceDuration(), 0.0, 0.0);
+
+    if (drawnFrom == OverviewDrawnFrom::spectrogram)
+        return renderSpectrogramImage (*spectrogram, wholeSource, width, height);
+
+    // Over the Waveform's background, in the Waveform Layer's default colours: the Overview has no colours of its own.
+    const auto colours = getDefaultColours (LayerKind::waveform);
+    const ChannelColours channelColours { juce::Colour (colours[0]), juce::Colour (colours[1]) };
+    juce::Image waveformImage (juce::Image::ARGB, width, height, false);
+
+    {
+        juce::Graphics g (waveformImage); // done drawing once it goes
+        g.fillAll (waveformColours::background);
+        g.drawImageAt (renderWaveformImage (*waveform, wholeSource, width, height, amplitudeScale, decibelFloor, channelColours), 0, 0);
+    }
+
+    return waveformImage;
 }
 
 void OverviewView::setVisibleRange (std::optional<VisibleRange> range)
@@ -108,10 +173,7 @@ void OverviewView::paint (juce::Graphics& g)
         const auto imageHeight = juce::roundToInt ((float) area.getHeight() * scale);
 
         if (! image.isValid() || image.getWidth() != imageWidth || image.getHeight() != imageHeight)
-        {
-            const VisibleRange wholeSource (visibleRange->getSourceDuration(), 0.0, 0.0);
-            image = renderSpectrogramImage (*spectrogram, wholeSource, imageWidth, imageHeight);
-        }
+            image = renderImage (imageWidth, imageHeight);
 
         g.drawImage (image, area.toFloat());
 

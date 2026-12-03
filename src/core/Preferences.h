@@ -3,6 +3,7 @@
 #include "AmplitudeScale.h"
 #include "Follow.h"
 #include "Layout.h"
+#include "Overview.h"
 
 #include <juce_core/juce_core.h>
 
@@ -30,6 +31,10 @@ struct Preferences
 
     /** The quietest level the Waveform shows with the Decibel Amplitude scale. */
     DecibelFloor decibelFloor = DecibelFloor::minus60;
+
+    /** What the Overview is drawn from, in both modes so the Score looks the same in rehearsal and in concert.
+        Not part of the Layout, so resetting the Layout leaves it as it is. */
+    OverviewDrawnFrom overviewDrawnFrom = OverviewDrawnFrom::spectrogram;
 
     /** The Lanes and their Layers, in both modes so the Score looks the same in rehearsal and in concert (ADR-0008). */
     Layout layout = Layout::getDefault();

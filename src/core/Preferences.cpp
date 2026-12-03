@@ -33,6 +33,10 @@ const juce::String decibelValue = "decibel";
 
 const juce::String decibelFloorKey = "decibelFloor"; // in dBFS, e.g. -60
 
+const juce::String overviewDrawnFromKey = "overviewDrawnFrom";
+const juce::String spectrogramValue = "spectrogram";
+const juce::String waveformValue = "waveform";
+
 AmplitudeScale readAmplitudeScale (const juce::PropertySet& settings)
 {
     return settings.getValue (amplitudeScaleKey) == decibelValue ? AmplitudeScale::decibel : AmplitudeScale::linear;
@@ -47,6 +51,11 @@ DecibelFloor readDecibelFloor (const juce::PropertySet& settings)
             return floor;
 
     return Preferences {}.decibelFloor;
+}
+
+OverviewDrawnFrom readOverviewDrawnFrom (const juce::PropertySet& settings)
+{
+    return settings.getValue (overviewDrawnFromKey) == waveformValue ? OverviewDrawnFrom::waveform : OverviewDrawnFrom::spectrogram;
 }
 
 // The Layout as text: the Lanes top to bottom, separated by ";", each as "<height share>:<Layers in drawing order>"
@@ -270,6 +279,7 @@ Preferences readPreferences (const juce::PropertySet& settings)
     preferences.editor = readFollow (settings, editorKeys);
     preferences.amplitudeScale = readAmplitudeScale (settings);
     preferences.decibelFloor = readDecibelFloor (settings);
+    preferences.overviewDrawnFrom = readOverviewDrawnFrom (settings);
     preferences.layout = readLayout (settings);
     return preferences;
 }
@@ -279,6 +289,7 @@ void writePreferences (const Preferences& preferences, juce::PropertySet& settin
     writeFollow (preferences.editor, settings, editorKeys);
     settings.setValue (amplitudeScaleKey, preferences.amplitudeScale == AmplitudeScale::decibel ? decibelValue : linearValue);
     settings.setValue (decibelFloorKey, static_cast<int> (preferences.decibelFloor));
+    settings.setValue (overviewDrawnFromKey, preferences.overviewDrawnFrom == OverviewDrawnFrom::waveform ? waveformValue : spectrogramValue);
     settings.setValue (layoutKey, toText (preferences.layout));
 }
 } // namespace diffuscore

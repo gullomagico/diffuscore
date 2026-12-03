@@ -9,6 +9,8 @@ constexpr int pageTurnId = 1;
 constexpr int continuousScrollingId = 2;
 constexpr int linearId = 1;
 constexpr int decibelId = 2;
+constexpr int spectrogramId = 1;
+constexpr int waveformId = 2;
 
 constexpr int margin = 16;
 constexpr int rowHeight = 24;
@@ -16,8 +18,8 @@ constexpr int labelWidth = 280;
 constexpr int controlWidth = 240;
 constexpr int rowGap = 8;
 constexpr int sectionGap = 20;
-constexpr int numRows = 8;     // three headings: two followed by two settings, the last by one
-constexpr int numSections = 3; // a rowGap below every row but the last in each section, a sectionGap between sections
+constexpr int numRows = 10;    // four headings: two followed by two settings, the others by one
+constexpr int numSections = 4; // a rowGap below every row but the last in each section, a sectionGap between sections
 } // namespace
 
 PreferencesComponent::PreferencesComponent (const Preferences& initial)
@@ -51,22 +53,29 @@ PreferencesComponent::PreferencesComponent (const Preferences& initial)
 
     decibelFloorBox.onChange = [this] { changed(); };
 
+    overviewDrawnFromBox.addItem ("Spectrogram", spectrogramId);
+    overviewDrawnFromBox.addItem ("Waveform", waveformId);
+    overviewDrawnFromBox.setSelectedId (preferences.overviewDrawnFrom == OverviewDrawnFrom::waveform ? waveformId : spectrogramId,
+                                        juce::dontSendNotification);
+    overviewDrawnFromBox.onChange = [this] { changed(); };
+
     resetLayoutButton.onClick = [this]
     {
         preferences.layout = Layout::getDefault();
         reportChange();
     };
 
-    for (auto* heading : { &editorModeHeading, &waveformHeading, &layoutHeading })
+    for (auto* heading : { &editorModeHeading, &waveformHeading, &overviewHeading, &layoutHeading })
         heading->setFont (juce::FontOptions (16.0f).withStyle ("Bold"));
 
-    for (auto* label : { &editorModeHeading, &followStyleLabel, &playheadPositionLabel, &waveformHeading, &amplitudeScaleLabel, &decibelFloorLabel, &layoutHeading, &resetLayoutLabel })
+    for (auto* label : { &editorModeHeading, &followStyleLabel, &playheadPositionLabel, &waveformHeading, &amplitudeScaleLabel, &decibelFloorLabel, &overviewHeading, &overviewDrawnFromLabel, &layoutHeading, &resetLayoutLabel })
         addAndMakeVisible (label);
 
     addAndMakeVisible (followStyleBox);
     addAndMakeVisible (playheadPositionSlider);
     addAndMakeVisible (amplitudeScaleBox);
     addAndMakeVisible (decibelFloorBox);
+    addAndMakeVisible (overviewDrawnFromBox);
     addAndMakeVisible (resetLayoutButton);
     updateEnablement();
 
@@ -85,6 +94,8 @@ void PreferencesComponent::changed()
 
     if (const auto index = decibelFloorBox.getSelectedId() - 1; index >= 0 && index < (int) std::size (allDecibelFloors))
         preferences.decibelFloor = allDecibelFloors[index];
+
+    preferences.overviewDrawnFrom = overviewDrawnFromBox.getSelectedId() == waveformId ? OverviewDrawnFrom::waveform : OverviewDrawnFrom::spectrogram;
 
     updateEnablement();
     reportChange();
@@ -135,6 +146,14 @@ void PreferencesComponent::resized()
     auto floorRow = area.removeFromTop (rowHeight);
     decibelFloorLabel.setBounds (floorRow.removeFromLeft (labelWidth));
     decibelFloorBox.setBounds (floorRow);
+
+    area.removeFromTop (sectionGap);
+    overviewHeading.setBounds (area.removeFromTop (rowHeight));
+    area.removeFromTop (rowGap);
+
+    auto drawnFromRow = area.removeFromTop (rowHeight);
+    overviewDrawnFromLabel.setBounds (drawnFromRow.removeFromLeft (labelWidth));
+    overviewDrawnFromBox.setBounds (drawnFromRow);
 
     area.removeFromTop (sectionGap);
     layoutHeading.setBounds (area.removeFromTop (rowHeight));

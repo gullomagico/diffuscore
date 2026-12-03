@@ -4,6 +4,13 @@
 
 namespace diffuscore
 {
+/** The analysis the Overview is drawn from, as the performer chooses: one Preference shared by both modes. */
+enum class OverviewDrawnFrom
+{
+    spectrogram,
+    waveform
+};
+
 /** Where the Visible Range is marked across the Overview, from its left edge to its right edge, in the units
     of the Overview's width. */
 struct OverviewMark
