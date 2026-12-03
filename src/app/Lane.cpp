@@ -347,10 +347,24 @@ void Lane::paint (juce::Graphics& g)
         if (area.isEmpty())
             continue;
 
+        if (entry.layout.opacity <= 0.0)
+            continue; // not seen
+
         // Its labels included, a Layer never draws outside its place.
         const juce::Graphics::ScopedSaveState state (g);
         g.reduceClipRegion (area);
-        entry.layer->paint (g, area, analyses, *visibleRange);
+
+        // The whole Layer at its opacity in one go, so its own overlapping parts (its background, Waveform and labels)
+        // do not add up.
+        const auto translucent = entry.layout.opacity < 1.0;
+
+        if (translucent)
+            g.beginTransparencyLayer ((float) entry.layout.opacity);
+
+        entry.layer->paint (g, area, entry.layout, analyses, *visibleRange);
+
+        if (translucent)
+            g.endTransparencyLayer();
     }
 }
 

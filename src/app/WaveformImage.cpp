@@ -23,13 +23,9 @@ float limitToFullScale (float sample)
 }
 } // namespace
 
-juce::Colour getChannelColour (int channel)
-{
-    return channel == 1 ? waveformColours::right : waveformColours::left;
-}
-
 juce::Image renderWaveformImage (const Waveform& waveform, const VisibleRange& range, int width, int height,
-                                 AmplitudeScale scale, DecibelFloor floor, std::optional<int> singleChannel)
+                                 AmplitudeScale scale, DecibelFloor floor, const ChannelColours& colours,
+                                 std::optional<int> singleChannel)
 {
     jassert (! singleChannel.has_value() || (*singleChannel >= 0 && *singleChannel < waveform.numChannels));
 
@@ -50,7 +46,7 @@ juce::Image renderWaveformImage (const Waveform& waveform, const VisibleRange& r
     // One Channel drawn like mono: the given one, or the only one of a mono Source.
     const auto drawsOneChannel = singleChannel.has_value() || waveform.numChannels == 1;
     const auto channel = singleChannel.value_or (0);
-    const auto colour = getChannelColour (channel);
+    const auto colour = colours[(size_t) channel];
 
     if (! drawsOneChannel && waveform.numChannels >= 2)
     {
@@ -62,8 +58,8 @@ juce::Image renderWaveformImage (const Waveform& waveform, const VisibleRange& r
         {
             const auto leftRows = rowsFor (left[(size_t) x].getMagnitude(), middle);
             const auto rightRows = rowsFor (right[(size_t) x].getMagnitude(), rowsBelowMiddle);
-            fillRows (pixels, x, middle - leftRows, middle, getChannelColour (0));
-            fillRows (pixels, x, middle + 1, middle + 1 + rightRows, getChannelColour (1));
+            fillRows (pixels, x, middle - leftRows, middle, colours[0]);
+            fillRows (pixels, x, middle + 1, middle + 1 + rightRows, colours[1]);
         }
     }
     else if (drawsOneChannel && scale == AmplitudeScale::decibel)

@@ -7,7 +7,7 @@
 namespace diffuscore
 {
 /** One Lane: a horizontal band showing the Source over the Visible Range through its Layers, stacked with the others
-    in a LanesView. It fills itself with the background, then draws each Layer in the Layout's order, opaque, in its
+    in a LanesView. It fills itself with the background, then draws each Layer in the Layout's order, at its opacity, in its
     own place (ADR-0009): never outside it, so any gap shows the background.
     A Lane only draws; the LanesView owns the Visible Range, Follow and the Playhead (ADR-0007), handles zoom,
     scroll and clicks over every Lane, and draws the Playhead across all of them. So a Lane never receives mouse

@@ -50,8 +50,11 @@ DecibelFloor readDecibelFloor (const juce::PropertySet& settings)
 }
 
 // The Layout as text: the Lanes top to bottom, separated by ";", each as "<height share>:<Layers in drawing order>"
-// with the Layers separated by ",", each as "<kind>/<top>/<height>" in shares of the Lane's height, or just "<kind>"
-// at the Lane's full height, e.g. "1:waveform;3:spectrogram,waveform/0/0.25". Earlier versions wrote only the kinds.
+// with the Layers separated by ",", each as "<kind>/<top>/<height>/<opacity>/<colours>", the place in shares of the
+// Lane's height, the opacity from 0 to 1 and each colour as 8 hex digits (AARRGGBB), separated by "/", e.g.
+// "1:waveform;3:spectrogram,waveform/0/0.25/0.5/ff5ec8f0/fff0a35e". A Layer opaque in its default colours is written
+// as "<kind>/<top>/<height>", or just "<kind>" at the Lane's full height, as earlier versions wrote every Layer: the
+// first wrote only the kinds, the next no opacity or colours.
 const juce::String layoutKey = "layout";
 
 struct LayerName
@@ -108,10 +111,37 @@ std::optional<double> shareFromText (const juce::String& text)
     return share;
 }
 
+/** The colour as 8 lowercase hex digits, AARRGGBB. */
+juce::String colourToText (ArgbColour colour)
+{
+    return juce::String::toHexString ((int) colour).paddedLeft ('0', 8);
+}
+
+/** The colour these 8 hex digits are, as colourToText() writes them; none for anything else. */
+std::optional<ArgbColour> colourFromText (const juce::String& text)
+{
+    if (text.length() != 8 || ! text.containsOnly ("0123456789abcdef"))
+        return std::nullopt;
+
+    return (ArgbColour) text.getHexValue32();
+}
+
 juce::String toText (const LayerLayout& layer)
 {
+    const LayerLayout asNew { layer.kind, layer.top, layer.height };
+
+    if (layer != asNew)
+    {
+        auto text = toText (layer.kind) + "/" + shareToText (layer.top) + "/" + shareToText (layer.height) + "/" + shareToText (layer.opacity);
+
+        for (const auto colour : layer.colours)
+            text << "/" << colourToText (colour);
+
+        return text;
+    }
+
     if (juce::exactlyEqual (layer.top, 0.0) && juce::exactlyEqual (layer.height, 1.0))
-        return toText (layer.kind); // as earlier versions wrote every Layer
+        return toText (layer.kind); // as the first versions wrote every Layer
 
     return toText (layer.kind) + "/" + shareToText (layer.top) + "/" + shareToText (layer.height);
 }
@@ -119,17 +149,18 @@ juce::String toText (const LayerLayout& layer)
 std::optional<LayerLayout> layerLayoutFromText (const juce::String& text)
 {
     const auto parts = juce::StringArray::fromTokens (text, "/", {});
-
-    if (parts.size() != 1 && parts.size() != 3)
-        return std::nullopt;
-
     const auto kind = layerFromText (parts[0]);
 
     if (! kind.has_value())
         return std::nullopt;
 
     if (parts.size() == 1)
-        return LayerLayout { *kind }; // at full height, as earlier versions placed every Layer
+        return LayerLayout { *kind }; // at full height, as the first versions placed every Layer
+
+    const auto hasOpacityAndColours = parts.size() == 4 + (int) getDefaultColours (*kind).size();
+
+    if (parts.size() != 3 && ! hasOpacityAndColours)
+        return std::nullopt;
 
     const auto top = shareFromText (parts[1]);
     const auto height = shareFromText (parts[2]);
@@ -137,7 +168,29 @@ std::optional<LayerLayout> layerLayoutFromText (const juce::String& text)
     if (! top.has_value() || ! height.has_value())
         return std::nullopt;
 
-    return LayerLayout { *kind, *top, *height }; // Layout::make() checks the place
+    LayerLayout layer { *kind, *top, *height }; // Layout::make() checks the place, and the opacity and colours
+
+    if (! hasOpacityAndColours)
+        return layer; // opaque, in its default colours, as earlier versions drew every Layer
+
+    const auto opacity = shareFromText (parts[3]);
+
+    if (! opacity.has_value())
+        return std::nullopt;
+
+    layer.opacity = *opacity;
+
+    for (size_t i = 0; i < layer.colours.size(); ++i)
+    {
+        const auto colour = colourFromText (parts[4 + (int) i]);
+
+        if (! colour.has_value())
+            return std::nullopt;
+
+        layer.colours[i] = *colour;
+    }
+
+    return layer;
 }
 
 juce::String toText (const Layout& layout)

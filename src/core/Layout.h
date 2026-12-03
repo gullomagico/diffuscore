@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <functional>
 #include <optional>
 #include <vector>
@@ -33,19 +34,36 @@ struct PixelSpan
     bool operator== (const PixelSpan&) const = default;
 };
 
-/** One Layer of a Lane: its kind, and its place in the Lane as shares of the Lane's height, from 0 at the Lane's top
-    to 1 at its bottom, so it scales with the Lane. It always spans the Lane's full width (ADR-0009). */
+/** A colour as 0xAARRGGBB, as juce::Colour takes it. A Layer's colours are opaque; its opacity is its own. */
+using ArgbColour = std::uint32_t;
+
+/** The colours a Layer of this kind starts with, as LayerLayout::colours holds them: for the Waveform of every
+    Channel, L's (also the Mono Channel's) then R's; for Waveform L or R, that Channel's; none for the Spectrogram. */
+std::vector<ArgbColour> getDefaultColours (LayerKind kind);
+
+/** One Layer of a Lane: its kind; its place in the Lane as shares of the Lane's height, from 0 at the Lane's top
+    to 1 at its bottom, so it scales with the Lane (it always spans the Lane's full width, ADR-0009); its opacity; and
+    its colours. */
 struct LayerLayout
 {
-    /** A Layer of this kind at this place; by default, the Lane's full height. */
+    /** A Layer of this kind at this place, opaque, in its default colours; by default, at the Lane's full height. */
     LayerLayout (LayerKind kindToDraw, double topShare = 0.0, double heightShare = 1.0)
-        : kind (kindToDraw), top (topShare), height (heightShare)
+        : kind (kindToDraw), top (topShare), height (heightShare), colours (getDefaultColours (kindToDraw))
     {
     }
 
     LayerKind kind;
     double top;
     double height;
+    /** From 0 (not seen) to 1 (opaque): the whole Layer, labels included, is drawn at it. */
+    double opacity = 1.0;
+    /** As many as getDefaultColours() gives for the kind, in the same order. */
+    std::vector<ArgbColour> colours;
+
+    /** The colour this Layer draws this Channel in (0 is L or the Mono Channel, 1 is R): for the Waveform of every
+        Channel, L's colour or R's; for Waveform L or R, its one colour, whichever Channel it shows. Only for the
+        Waveform's kinds. */
+    ArgbColour getChannelColour (int channel) const;
 
     /** The rows this Layer covers in a Lane of this height in pixels: always inside the Lane, and the same rows
         for the same place, however it was reached. */
@@ -86,7 +104,8 @@ public:
 
     /** A Layout of these Lanes, top to bottom, or none if they break a rule of every Layout: at least one Lane;
         in each Lane, a positive height share and at least one Layer, each kind at most once, in any order, each
-        inside the Lane with a positive height. The same kind may appear in several Lanes. */
+        inside the Lane with a positive height, an opacity from 0 to 1 and as many colours as its kind has, all
+        opaque. The same kind may appear in several Lanes. */
     static std::optional<Layout> make (std::vector<LaneLayout> lanesTopToBottom);
 
     /** The Lanes, top to bottom. */
@@ -146,6 +165,15 @@ public:
     /** This Layout with the Layer of this kind in the Lane at laneIndex drawn one step earlier, under the Layer that
         was drawn before it, each keeping its place. Unchanged for the bottom Layer, or if there is no such Layer. */
     Layout withLayerSentBackward (size_t laneIndex, LayerKind kind) const;
+
+    /** This Layout with the Layer of this kind in the Lane at laneIndex drawn at this opacity, stopping at 0 and 1.
+        Unchanged for NaN, or if there is no such Layer. */
+    Layout withLayerOpacity (size_t laneIndex, LayerKind kind, double opacity) const;
+
+    /** This Layout with colour colourIndex of the Layer of this kind in the Lane at laneIndex (as LayerLayout::colours
+        orders them) set to this colour, made opaque. Unchanged if the Layer has no such colour, or there is no such
+        Layer. */
+    Layout withLayerColour (size_t laneIndex, LayerKind kind, size_t colourIndex, ArgbColour colour) const;
 
     bool operator== (const Layout&) const = default;
 

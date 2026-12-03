@@ -1,5 +1,7 @@
 #include "LanesView.h"
 
+#include <juce_gui_extra/juce_gui_extra.h>
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -17,9 +19,64 @@ constexpr int minimumLaneHeight = 32; // when dragging a divider
 constexpr int minimumLayerHeight = 16; // when resizing a Layer
 constexpr int firstShowGripsItem = 10000; // Show grips of: this + the LayerKind; above every Layout choice's item ID
 const juce::Colour dividerColour { 0xff3a3a44 };
+constexpr int opacityItem = 100; // in the Layer menu, above every Layout choice's item ID
+constexpr int firstColourItem = 200; // in the Layer menu: this + the colour's index in LayerLayout::colours
 // In the order the Lane menu lists them.
 constexpr std::array allLayerKinds { LayerKind::waveform, LayerKind::waveformLeft, LayerKind::waveformRight, LayerKind::spectrogram };
 
+/** What a callout editing a Layer shows: one control, at its own size. Calls onClose as the callout closes. */
+class LayerEditorContent final : public juce::Component
+{
+public:
+    LayerEditorContent (std::unique_ptr<juce::Component> controlToShow, std::function<void()> onCloseToCall)
+        : control (std::move (controlToShow))
+        , onClose (std::move (onCloseToCall))
+    {
+        addAndMakeVisible (*control);
+        setSize (control->getWidth(), control->getHeight());
+    }
+
+    ~LayerEditorContent() override
+    {
+        if (onClose != nullptr)
+            onClose();
+    }
+
+    void resized() override { control->setBounds (getLocalBounds()); }
+
+private:
+    std::unique_ptr<juce::Component> control;
+    std::function<void()> onClose;
+};
+
+/** A colour selector without alpha (a Layer's colours are opaque; its opacity is its own), reporting every change. */
+class LayerColourSelector final : public juce::ColourSelector,
+                                  private juce::ChangeListener
+{
+public:
+    LayerColourSelector (juce::Colour initialColour, std::function<void (juce::Colour)> onChange)
+        : juce::ColourSelector (showColourAtTop | showSliders | showColourspace)
+        , onColourChanged (std::move (onChange))
+    {
+        setCurrentColour (initialColour, juce::dontSendNotification);
+        addChangeListener (this);
+        setSize (300, 280);
+    }
+
+    ~LayerColourSelector() override { removeChangeListener (this); }
+
+private:
+    void changeListenerCallback (juce::ChangeBroadcaster*) override { onColourChanged (getCurrentColour()); }
+
+    std::function<void (juce::Colour)> onColourChanged;
+};
+
+/** The names of a Layer's colours, as the Layer menu shows them, in the order of LayerLayout::colours. */
+std::vector<juce::String> describeColours (LayerKind kind)
+{
+    return getDefaultColours (kind).size() == 2 ? std::vector<juce::String> { "L colour", "R colour" }
+                                                : std::vector<juce::String> (getDefaultColours (kind).size(), "Colour");
+}
 } // namespace
 
 LanesView::LanesView (SourceAnalyses& analysesToDraw)
@@ -31,6 +88,8 @@ LanesView::LanesView (SourceAnalyses& analysesToDraw)
 
 LanesView::~LanesView()
 {
+    layerEdit.reset();
+    closeLayerEditor();
     analyses.removeListener (*this);
 }
 
@@ -38,6 +97,8 @@ void LanesView::setLayout (const Layout& newLayout)
 {
     dividerDrag.reset();
     gripDrag.reset();
+    layerEdit.reset();
+    closeLayerEditor();
     applyLayout (newLayout);
 }
 
@@ -120,7 +181,11 @@ void LanesView::setLayoutEditable (bool shouldBeEditable)
     layoutEditable = shouldBeEditable;
 
     if (! layoutEditable)
+    {
         endDrag();
+        endLayerEdit();
+        closeLayerEditor();
+    }
 
     for (auto& lane : laneList)
         lane->setControlsVisible (layoutEditable);
@@ -371,12 +436,116 @@ void LanesView::showLayerMenu (size_t laneIndex, LayerKind kind, juce::Component
     menu.addItem (1, "Bring forward", ! isTop);
     menu.addItem (2, "Send backward", ! isBottom);
     menu.addSeparator();
+    menu.addItem (opacityItem, "Opacity...");
+
+    const auto colourNames = describeColours (kind);
+
+    for (size_t i = 0; i < colourNames.size(); ++i)
+        menu.addItem (firstColourItem + (int) i, colourNames[i] + "...");
+
+    menu.addSeparator();
     menu.addItem (3, "Remove", layers.size() > 1); // a Lane is never empty
 
     showLayoutMenu (menu, menuButton,
                     { [=] (const Layout& l) { return l.withLayerBroughtForward (laneIndex, kind); },
                       [=] (const Layout& l) { return l.withLayerSentBackward (laneIndex, kind); },
-                      [=] (const Layout& l) { return l.withLayerRemoved (laneIndex, kind); } });
+                      [=] (const Layout& l) { return l.withLayerRemoved (laneIndex, kind); } },
+                    [this, laneIndex, kind, button = juce::Component::SafePointer (&menuButton)] (int itemId)
+                    {
+                        if (button == nullptr)
+                            return;
+
+                        if (itemId == opacityItem)
+                            showOpacityEditor (laneIndex, kind, *button);
+                        else
+                            showColourEditor (laneIndex, kind, (size_t) (itemId - firstColourItem), *button);
+                    });
+}
+
+const LayerLayout* LanesView::findLayer (size_t laneIndex, LayerKind kind) const
+{
+    if (laneIndex >= layout.getLanes().size())
+        return nullptr;
+
+    const auto& layers = layout.getLanes()[laneIndex].layers;
+    const auto found = std::find_if (layers.begin(), layers.end(), [kind] (const auto& layer) { return layer.kind == kind; });
+    return found != layers.end() ? &*found : nullptr;
+}
+
+void LanesView::showOpacityEditor (size_t laneIndex, LayerKind kind, juce::Component& button)
+{
+    const auto* layer = findLayer (laneIndex, kind);
+
+    if (layer == nullptr)
+        return;
+
+    auto slider = std::make_unique<juce::Slider> (juce::Slider::LinearHorizontal, juce::Slider::TextBoxRight);
+    slider->setRange (0.0, 100.0, 1.0);
+    slider->setTextValueSuffix (" %");
+    slider->setValue (layer->opacity * 100.0, juce::dontSendNotification);
+    slider->setSize (260, 32);
+    slider->onValueChange = [this, laneIndex, kind, &s = *slider]
+    {
+        const auto opacity = s.getValue() / 100.0;
+        editLayer ([=] (const Layout& l) { return l.withLayerOpacity (laneIndex, kind, opacity); });
+    };
+    showLayerEditor (std::move (slider), button);
+}
+
+void LanesView::showColourEditor (size_t laneIndex, LayerKind kind, size_t colourIndex, juce::Component& button)
+{
+    const auto* layer = findLayer (laneIndex, kind);
+
+    if (layer == nullptr || colourIndex >= layer->colours.size())
+        return;
+
+    showLayerEditor (std::make_unique<LayerColourSelector> (juce::Colour (layer->colours[colourIndex]), [this, laneIndex, kind, colourIndex] (juce::Colour colour)
+                                                            { editLayer ([=] (const Layout& l) { return l.withLayerColour (laneIndex, kind, colourIndex, colour.getARGB()); }); }),
+                     button);
+}
+
+void LanesView::showLayerEditor (std::unique_ptr<juce::Component> control, juce::Component& button)
+{
+    endDrag(); // one change at a time
+    endLayerEdit();
+    closeLayerEditor();
+    layerEdit = LayerEdit { layout, ++lastLayerEditId };
+
+    // A callout is deleted some time after it is dismissed, maybe once the next edit has started.
+    auto content = std::make_unique<LayerEditorContent> (std::move (control), [safeThis = juce::Component::SafePointer (this), id = lastLayerEditId]
+                                                         {
+                                                             if (safeThis != nullptr)
+                                                                 safeThis->endLayerEdit (id);
+                                                         });
+    layerEditor = &juce::CallOutBox::launchAsynchronously (std::move (content), button.getScreenBounds(), nullptr);
+}
+
+void LanesView::editLayer (const std::function<Layout (const Layout&)>& change)
+{
+    // Only while the callout's edit is under way: a new Layout set since (Reset Layout, say) ended it.
+    if (layerEdit.has_value())
+        applyLayout (change (layout));
+}
+
+void LanesView::endLayerEdit (std::optional<int> id)
+{
+    if (! layerEdit.has_value() || (id.has_value() && *id != layerEdit->id))
+        return;
+
+    const auto changed = layout != layerEdit->layoutAtStart;
+    layerEdit.reset();
+
+    // Once, as the callout closes, not on every step of the slider or the colour.
+    if (changed)
+        notifyLayoutChanged();
+}
+
+void LanesView::closeLayerEditor()
+{
+    if (layerEditor != nullptr)
+        layerEditor->dismiss();
+
+    layerEditor = nullptr;
 }
 
 void LanesView::showLayoutMenu (juce::PopupMenu menu, juce::Component& button, std::vector<std::function<Layout (const Layout&)>> choices,

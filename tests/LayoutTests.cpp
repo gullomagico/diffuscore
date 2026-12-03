@@ -1,11 +1,14 @@
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include <Layout.h>
 
 #include <cmath>
+#include <cstdint>
 #include <limits>
 
 using namespace diffuscore;
+using Catch::Matchers::WithinAbs;
 
 TEST_CASE ("The default Layout: a Waveform Lane above a Spectrogram Lane, at 1:3", "[layout]")
 {
@@ -65,6 +68,37 @@ TEST_CASE ("An arrangement that breaks a rule of every Layout makes no Layout", 
     {
         CHECK_FALSE (Layout::make ({ { 1, { { LayerKind::waveform, 0.5, 0.0 } } } }).has_value());
         CHECK_FALSE (Layout::make ({ { 1, { { LayerKind::waveform, 0.5, -0.2 } } } }).has_value());
+    }
+
+    SECTION ("A Layer whose opacity is outside 0 to 1")
+    {
+        for (const auto opacity : { -0.1, 1.5, std::nan ("") })
+        {
+            LayerLayout layer { LayerKind::spectrogram };
+            layer.opacity = opacity;
+            CHECK_FALSE (Layout::make ({ { 1, { layer } } }).has_value());
+        }
+    }
+
+    SECTION ("A Layer with more or fewer colours than its kind has")
+    {
+        LayerLayout waveform { LayerKind::waveform };
+        waveform.colours.pop_back();
+        LayerLayout waveformLeft { LayerKind::waveformLeft };
+        waveformLeft.colours.push_back (0xff000000);
+        LayerLayout spectrogram { LayerKind::spectrogram };
+        spectrogram.colours.push_back (0xff000000);
+
+        CHECK_FALSE (Layout::make ({ { 1, { waveform } } }).has_value());
+        CHECK_FALSE (Layout::make ({ { 1, { waveformLeft } } }).has_value());
+        CHECK_FALSE (Layout::make ({ { 1, { spectrogram } } }).has_value());
+    }
+
+    SECTION ("A Layer with a colour that is not opaque")
+    {
+        LayerLayout waveform { LayerKind::waveform };
+        waveform.colours[1] = 0x80f0a35e;
+        CHECK_FALSE (Layout::make ({ { 1, { waveform } } }).has_value());
     }
 
     SECTION ("A height share that is not positive")
@@ -487,4 +521,78 @@ TEST_CASE ("The top Layer cannot come forward, nor the bottom one go backward", 
     CHECK (layout.withLayerSentBackward (0, LayerKind::spectrogram) == layout);
     CHECK (layout.withLayerBroughtForward (0, LayerKind::waveformLeft) == layout);
     CHECK (layout.withLayerSentBackward (1, LayerKind::waveform) == layout);
+}
+
+TEST_CASE ("A new Layer is opaque, the Waveform in L's and R's colours, Waveform L or R in that Channel's", "[layout]")
+{
+    constexpr ArgbColour blue = 0xff5ec8f0, orange = 0xfff0a35e;
+
+    const LayerLayout waveform { LayerKind::waveform };
+    CHECK_THAT (waveform.opacity, WithinAbs (1.0, 0.0));
+    CHECK (waveform.getChannelColour (0) == blue);
+    CHECK (waveform.getChannelColour (1) == orange);
+
+    // Waveform L or R shows one Channel, the Mono Channel of a mono Source included, in its one colour.
+    CHECK (LayerLayout { LayerKind::waveformLeft }.getChannelColour (0) == blue);
+    CHECK (LayerLayout { LayerKind::waveformRight }.getChannelColour (1) == orange);
+    CHECK (LayerLayout { LayerKind::waveformRight }.getChannelColour (0) == orange);
+
+    const LayerLayout spectrogram { LayerKind::spectrogram };
+    CHECK_THAT (spectrogram.opacity, WithinAbs (1.0, 0.0));
+    CHECK (spectrogram.colours.empty());
+}
+
+TEST_CASE ("A Layer's opacity can be set from 0 to 1, leaving everything else as it was", "[layout]")
+{
+    const auto layout = layoutOf ({ { 1, { LayerKind::waveform } }, { 3, { LayerKind::spectrogram, { LayerKind::waveform, 0.0, 0.25 } } } });
+
+    const auto translucent = layout.withLayerOpacity (1, LayerKind::waveform, 0.4);
+    CHECK_THAT (translucent.getLanes()[1].layers[1].opacity, WithinAbs (0.4, 1e-12));
+    CHECK_THAT (translucent.getLanes()[1].layers[0].opacity, WithinAbs (1.0, 0.0));
+    CHECK_THAT (translucent.getLanes()[0].layers[0].opacity, WithinAbs (1.0, 0.0)); // the same kind, another Lane
+    CHECK (translucent.withLayerOpacity (1, LayerKind::waveform, 1.0) == layout);
+
+    // The Spectrogram too.
+    CHECK_THAT (layout.withLayerOpacity (1, LayerKind::spectrogram, 0.0).getLanes()[1].layers[0].opacity, WithinAbs (0.0, 0.0));
+
+    SECTION ("Beyond 0 or 1, it stops there")
+    {
+        CHECK_THAT (layout.withLayerOpacity (0, LayerKind::waveform, 1.7).getLanes()[0].layers[0].opacity, WithinAbs (1.0, 0.0));
+        CHECK_THAT (layout.withLayerOpacity (0, LayerKind::waveform, -0.3).getLanes()[0].layers[0].opacity, WithinAbs (0.0, 0.0));
+    }
+
+    SECTION ("Not a number, or a Layer that is not there: unchanged")
+    {
+        CHECK (layout.withLayerOpacity (0, LayerKind::waveform, std::nan ("")) == layout);
+        CHECK (layout.withLayerOpacity (0, LayerKind::spectrogram, 0.5) == layout);
+        CHECK (layout.withLayerOpacity (2, LayerKind::waveform, 0.5) == layout);
+    }
+}
+
+TEST_CASE ("A Waveform Layer's colours can be set one by one, each Layer's on its own", "[layout]")
+{
+    constexpr ArgbColour blue = 0xff5ec8f0, orange = 0xfff0a35e, green = 0xff20c040, red = 0xffe02020;
+    const auto layout = layoutOf ({ { 1, { LayerKind::waveform } }, { 3, { LayerKind::spectrogram, LayerKind::waveform, LayerKind::waveformRight } } });
+
+    const auto coloured = layout.withLayerColour (1, LayerKind::waveform, 1, green).withLayerColour (1, LayerKind::waveformRight, 0, red);
+    const auto& layers = coloured.getLanes()[1].layers;
+    CHECK (layers[1].getChannelColour (0) == blue);
+    CHECK (layers[1].getChannelColour (1) == green);
+    CHECK (layers[2].getChannelColour (1) == red);
+    CHECK (coloured.getLanes()[0] == layout.getLanes()[0]); // the same kind, another Lane, keeps its own
+
+    SECTION ("A colour is always opaque: the Layer's opacity is its own")
+    {
+        CHECK (layout.withLayerColour (0, LayerKind::waveform, 0, 0x8020c040).getLanes()[0].layers[0].getChannelColour (0) == green);
+    }
+
+    SECTION ("A colour the Layer does not have, or a Layer that is not there: unchanged")
+    {
+        CHECK (layout.withLayerColour (1, LayerKind::waveformRight, 1, green) == layout);
+        CHECK (layout.withLayerColour (1, LayerKind::spectrogram, 0, green) == layout);
+        CHECK (layout.withLayerColour (0, LayerKind::waveformLeft, 0, green) == layout);
+        CHECK (layout.withLayerColour (2, LayerKind::waveform, 0, green) == layout);
+    }
+
+    CHECK (coloured.withLayerColour (1, LayerKind::waveform, 1, orange).getLanes()[1].layers[1] == layout.getLanes()[1].layers[1]);
 }

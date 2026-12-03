@@ -36,8 +36,8 @@ private:
 };
 
 /** The Waveform: of every Channel, with "L" / "R" labels in its left corners for a stereo Source; or of one
-    Channel (Waveform L or R), drawn like mono in that Channel's colour, with its label in the same corner for a
-    stereo Source. */
+    Channel (Waveform L or R), drawn like mono, with its label in the same corner for a stereo Source. The Waveform
+    and its labels are in the Layer's colours. */
 class WaveformLayer final : public Layer
 {
 public:
@@ -50,7 +50,8 @@ public:
     double getProgress (const SourceAnalyses& analyses) const override { return analyses.getWaveformProgress(); }
     juce::String describeProgress() const override { return "Analysing the Waveform..."; }
 
-    void paint (juce::Graphics& g, juce::Rectangle<int> area, const SourceAnalyses& analyses, const VisibleRange& range) override
+    void paint (juce::Graphics& g, juce::Rectangle<int> area, const LayerLayout& layout, const SourceAnalyses& analyses,
+                const VisibleRange& range) override
     {
         const auto* waveform = analyses.getWaveform();
 
@@ -58,13 +59,21 @@ public:
             return;
 
         const auto singleChannel = getSingleChannel (kind, waveform->numChannels);
+        const ChannelColours colours { juce::Colour (layout.getChannelColour (0)), juce::Colour (layout.getChannelColour (1)) };
 
-        // Opaque: the image is transparent but for the Waveform, so whatever is drawn under this Layer would show.
+        if (colours != imageColours)
+        {
+            image.forget(); // drawn in the old colours
+            imageColours = colours;
+        }
+
+        // Opaque: the image is transparent but for the Waveform, so whatever is drawn under this Layer would show
+        // through, not only as the Layer's opacity lets it.
         g.setColour (waveformColours::background);
         g.fillRect (area);
 
         g.drawImage (image.get (g, area, range, [&] (int width, int height)
-                                { return renderWaveformImage (*waveform, range, width, height, amplitudeScale, decibelFloor, singleChannel); }),
+                                { return renderWaveformImage (*waveform, range, width, height, amplitudeScale, decibelFloor, colours, singleChannel); }),
                      area.toFloat());
 
         if (waveform->numChannels < 2)
@@ -75,15 +84,15 @@ public:
 
         if (singleChannel.has_value())
         {
-            g.setColour (getChannelColour (*singleChannel));
+            g.setColour (colours[(size_t) *singleChannel]);
             // Where the Waveform of every Channel puts it, so Waveform L and R in one Lane keep apart.
             g.drawText (*singleChannel == 0 ? "L" : "R", labels, *singleChannel == 0 ? juce::Justification::topLeft : juce::Justification::bottomLeft);
             return;
         }
 
-        g.setColour (getChannelColour (0));
+        g.setColour (colours[0]);
         g.drawText ("L", labels, juce::Justification::topLeft);
-        g.setColour (getChannelColour (1));
+        g.setColour (colours[1]);
         g.drawText ("R", labels, juce::Justification::bottomLeft);
     }
 
@@ -104,10 +113,11 @@ private:
     LayerKind kind;
     AmplitudeScale amplitudeScale = AmplitudeScale::linear;
     DecibelFloor decibelFloor = DecibelFloor::minus60;
+    ChannelColours imageColours; // the colours the image was rendered in
     CachedImage image;
 };
 
-/** The Spectrogram. Opaque: it hides whatever is drawn under it. */
+/** The Spectrogram. Opaque: it hides whatever is drawn under it, but as the Layer's opacity lets it show. */
 class SpectrogramLayer final : public Layer
 {
 public:
@@ -115,7 +125,8 @@ public:
     double getProgress (const SourceAnalyses& analyses) const override { return analyses.getSpectrogramProgress(); }
     juce::String describeProgress() const override { return "Analysing the Spectrogram..."; }
 
-    void paint (juce::Graphics& g, juce::Rectangle<int> area, const SourceAnalyses& analyses, const VisibleRange& range) override
+    void paint (juce::Graphics& g, juce::Rectangle<int> area, const LayerLayout&, const SourceAnalyses& analyses,
+                const VisibleRange& range) override
     {
         if (const auto* spectrogram = analyses.getSpectrogram())
             g.drawImage (image.get (g, area, range, [&] (int width, int height)

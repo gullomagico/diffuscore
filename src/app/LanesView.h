@@ -20,11 +20,12 @@ namespace diffuscore
     stereo Source; never the Lane's last Layer; a new one on top, at full height), bring one Layer's controls in front
     of the others' (Show grips of, listing them top first), add a Lane above or below it (of one Layer chosen in a
     submenu, at half its height), move it up or down, or remove it. Each Layer shows a menu button (Bring forward,
-    Send backward, Remove), a move grip dragging it up or down within its Lane, and a resize grip changing its height
-    down to a minimum (16 pixels), both stopping at the Lane's edges. Menu changes are reported through
-    onLayoutChanged at once; grip drags, as divider drags, once they end. A context click (right-click) does
-    nothing, editable or not; any other click that is not on a control (a menu button, a grip, or a divider while
-    editable) seeks.
+    Send backward, Opacity, its colours for a Waveform Layer, Remove), a move grip dragging it up or down within its
+    Lane, and a resize grip changing its height down to a minimum (16 pixels), both stopping at the Lane's edges.
+    Opacity and each colour open a callout by the Layer's menu button, a slider or a colour selector whose changes
+    show at once. Menu changes are reported through onLayoutChanged at once; grip drags, as divider drags, once they
+    end; opacity and colours, once their callout closes. A context click (right-click) does nothing, editable or not;
+    any other click that is not on a control (a menu button, a grip, or a divider while editable) seeks.
 
     Zoom and scroll become available as soon as any Lane can draw (ADR-0007), starting from the whole
     Source; a Lane still being analysed shows its own progress meanwhile. Ctrl/Cmd + wheel and pinch zoom around
@@ -47,15 +48,18 @@ public:
 
     /** Builds the Lanes from this Layout, each under a thin divider, if it differs from the current one; when
         the number of Lanes is the same, the Lanes are kept and told their new Layers. The Visible Range, Follow and
-        the Playhead stay as they were. A drag of a divider or a grip under way is abandoned. */
+        the Playhead stay as they were. A drag of a divider or a grip under way is abandoned, as is an edit of a
+        Layer's opacity or colours, closing its callout. */
     void setLayout (const Layout& layout);
 
     /** Whether the performer may drag the dividers and use the Lane and Layer controls (menu buttons and grips).
-        Switched off, a drag under way ends where it is, reporting the Layout as a finished drag does. */
+        Switched off, a drag under way ends where it is, reporting the Layout as a finished drag does, and so does an
+        edit of a Layer's opacity or colours, closing its callout. */
     void setLayoutEditable (bool shouldBeEditable);
 
-    /** Called with the new Layout when the performer has finished dragging a divider or a grip, if it changed, and
-        on every change made through the Lane and Layer menus. */
+    /** Called with the new Layout when the performer has finished dragging a divider or a grip, or closed the
+        callout of a Layer's opacity or colour, if it changed, and on every other change made through the Lane and
+        Layer menus. */
     std::function<void (const Layout&)> onLayoutChanged;
 
     /** How the Waveform maps amplitude to height, in every Layer that shows it, including Lanes built later. */
@@ -140,6 +144,22 @@ private:
     /** Opens the Layer menu for the Layer of this kind in the Lane at laneIndex by its menu button, applying and
         reporting the change chosen. */
     void showLayerMenu (size_t laneIndex, LayerKind kind, juce::Component& menuButton);
+    /** The Layer of this kind in the Lane at laneIndex, or nullptr if there is none. */
+    const LayerLayout* findLayer (size_t laneIndex, LayerKind kind) const;
+    /** Opens a callout by this button with a slider for the opacity of the Layer of this kind in the Lane at laneIndex. */
+    void showOpacityEditor (size_t laneIndex, LayerKind kind, juce::Component& button);
+    /** Opens a callout by this button with a colour selector for colour colourIndex of the Layer of this kind in the
+        Lane at laneIndex. */
+    void showColourEditor (size_t laneIndex, LayerKind kind, size_t colourIndex, juce::Component& button);
+    /** Opens a callout by this button showing this control, starting an edit of a Layer that ends as it closes,
+        ending any drag or other edit. */
+    void showLayerEditor (std::unique_ptr<juce::Component> control, juce::Component& button);
+    /** Applies this change to the Layout at once, while an edit of a Layer is under way; reports nothing yet. */
+    void editLayer (const std::function<Layout (const Layout&)>& change);
+    /** Ends an edit of a Layer under way (only the one with this id, if given), reporting the Layout if it changed. */
+    void endLayerEdit (std::optional<int> id = std::nullopt);
+    /** Closes the callout of an edit of a Layer, if open. */
+    void closeLayerEditor();
     /** Shows a menu of changes to the Layout by this button: item ID n applies choices[n - 1] to the Layout as it
         was at opening; any other ID, an item that changes no Layout, calls onOtherItem with the ID, if the Layout is
         unchanged by then. */
@@ -172,6 +192,13 @@ private:
         Layout layoutAtStart; // as for a divider
     };
 
+    /** An edit of a Layer's opacity or colours in a callout, under way. */
+    struct LayerEdit
+    {
+        Layout layoutAtStart; // to report the Layout only if it changed
+        int id; // the callout of this edit ends it, never a later one
+    };
+
     SourceAnalyses& analyses;
     Lanes lanes;
     Layout layout = Layout::getDefault();
@@ -180,6 +207,9 @@ private:
     bool sourceIsStereo = false; // the Lane menu offers Waveform L and R only for a stereo Source
     std::optional<DividerDrag> dividerDrag;
     std::optional<GripDrag> gripDrag;
+    std::optional<LayerEdit> layerEdit;
+    juce::Component::SafePointer<juce::CallOutBox> layerEditor; // the callout of layerEdit, while open
+    int lastLayerEditId = 0;
     AmplitudeScale amplitudeScale = AmplitudeScale::linear;
     DecibelFloor decibelFloor = DecibelFloor::minus60;
     // What the Lanes and listeners were last told, so they hear only of changes.

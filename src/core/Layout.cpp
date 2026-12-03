@@ -14,10 +14,15 @@ namespace
 // How far past the Lane's bottom a Layer may reach by rounding alone, in shares of the Lane's height.
 constexpr double shareTolerance = 1e-9;
 
-bool isInsideItsLane (const LayerLayout& layer)
+/** Whether this Layer keeps the rules of every Layout (see Layout::make()). */
+bool isValid (const LayerLayout& layer)
 {
     // Written so that NaN fails every test.
-    return layer.top >= 0.0 && layer.height > 0.0 && layer.top + layer.height <= 1.0 + shareTolerance;
+    const auto isInsideItsLane = layer.top >= 0.0 && layer.height > 0.0 && layer.top + layer.height <= 1.0 + shareTolerance;
+    const auto opacityIsInRange = layer.opacity >= 0.0 && layer.opacity <= 1.0;
+    const auto hasItsColours = layer.colours.size() == getDefaultColours (layer.kind).size()
+                               && std::all_of (layer.colours.begin(), layer.colours.end(), [] (ArgbColour colour) { return (colour >> 24) == 0xff; });
+    return isInsideItsLane && opacityIsInRange && hasItsColours;
 }
 
 /** The Layer of this kind among these, or their end. */
@@ -38,7 +43,7 @@ bool isValid (const LaneLayout& lane)
         if (std::find (std::next (it), kinds.end(), *it) != kinds.end())
             return false;
 
-    return std::all_of (lane.layers.begin(), lane.layers.end(), isInsideItsLane);
+    return std::all_of (lane.layers.begin(), lane.layers.end(), [] (const auto& layer) { return isValid (layer); });
 }
 
 /** The same Lanes with their shares divided by their greatest common divisor: the same heights, in smaller
@@ -88,6 +93,29 @@ PixelSpan LayerLayout::getPixelSpan (int laneHeight) const
     return { topRow, std::max (0, rowAt (top + height) - topRow) };
 }
 
+std::vector<ArgbColour> getDefaultColours (LayerKind kind)
+{
+    constexpr ArgbColour left = 0xff5ec8f0, right = 0xfff0a35e;
+
+    switch (kind)
+    {
+        case LayerKind::waveform: return { left, right };
+        case LayerKind::waveformLeft: return { left };
+        case LayerKind::waveformRight: return { right };
+        case LayerKind::spectrogram: return {};
+    }
+
+    return {};
+}
+
+ArgbColour LayerLayout::getChannelColour (int channel) const
+{
+    if (colours.empty())
+        return 0xff000000; // not a Waveform
+
+    return colours[(size_t) std::clamp (channel, 0, (int) colours.size() - 1)];
+}
+
 std::optional<int> getSingleChannel (LayerKind kind, int numChannels)
 {
     switch (kind)
@@ -110,7 +138,7 @@ const Layout& Layout::getDefault()
 std::optional<Layout> Layout::make (std::vector<LaneLayout> lanesTopToBottom)
 {
     // Never empty, so there is always a Playhead to read and somewhere to click to seek (ADR-0008).
-    if (lanesTopToBottom.empty() || ! std::all_of (lanesTopToBottom.begin(), lanesTopToBottom.end(), isValid))
+    if (lanesTopToBottom.empty() || ! std::all_of (lanesTopToBottom.begin(), lanesTopToBottom.end(), [] (const auto& lane) { return isValid (lane); }))
         return std::nullopt;
 
     return Layout { std::move (lanesTopToBottom) };
@@ -301,5 +329,21 @@ Layout Layout::withLayerSentBackward (size_t laneIndex, LayerKind kind) const
         return *this;
 
     return withLayerBroughtForward (laneIndex, std::prev (found)->kind);
+}
+
+Layout Layout::withLayerOpacity (size_t laneIndex, LayerKind kind, double opacity) const
+{
+    if (std::isnan (opacity))
+        return *this;
+
+    return withLayerChanged (laneIndex, kind, [opacity] (LayerLayout& layer) { layer.opacity = std::clamp (opacity, 0.0, 1.0); });
+}
+
+Layout Layout::withLayerColour (size_t laneIndex, LayerKind kind, size_t colourIndex, ArgbColour colour) const
+{
+    if (colourIndex >= getDefaultColours (kind).size())
+        return *this;
+
+    return withLayerChanged (laneIndex, kind, [=] (LayerLayout& layer) { layer.colours[colourIndex] = colour | 0xff000000; });
 }
 } // namespace diffuscore

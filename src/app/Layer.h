@@ -26,8 +26,10 @@ public:
     /** Shown on the progress bar while that analysis runs. */
     virtual juce::String describeProgress() const = 0;
 
-    /** Draws this Layer over the Visible Range into the area; only once isReady(). */
-    virtual void paint (juce::Graphics& g, juce::Rectangle<int> area, const SourceAnalyses& analyses, const VisibleRange& range) = 0;
+    /** Draws this Layer over the Visible Range into the area, opaque, in the colours of layout (its own entry in the
+        Layout); only once isReady(). Its opacity is for the Lane to apply. */
+    virtual void paint (juce::Graphics& g, juce::Rectangle<int> area, const LayerLayout& layout, const SourceAnalyses& analyses,
+                        const VisibleRange& range) = 0;
 
     /** How the Waveform maps amplitude to height; returns whether this Layer must be drawn again. */
     virtual bool setAmplitudeScale (AmplitudeScale, DecibelFloor) { return false; }

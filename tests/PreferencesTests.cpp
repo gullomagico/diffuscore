@@ -91,7 +91,21 @@ TEST_CASE ("Preferences that are not valid in the settings are replaced by a val
                  "1:waveform/+0/1",              //
                  "1:waveform/0x0/1",             //
                  "1:waveform/nan/1",             //
-                 "1:waveform/0/inf" })           //
+                 "1:waveform/0/inf",             //
+                 "1:waveform/0/1/0.5/ff5ec8f0",  // fewer colours than the Layer has
+                 "1:waveformLeft/0/1/0.5/ff5ec8f0/fff0a35e", // more
+                 "1:spectrogram/0/1/0.5/ff5ec8f0", //
+                 "1:waveform/0/1/0.5",           // an opacity without the colours, or a colour without the opacity
+                 "1:waveformLeft/0/1/ff5ec8f0",  //
+                 "1:spectrogram/0/1/1.5",        // an opacity outside 0 to 1
+                 "1:spectrogram/0/1/-0.5",       //
+                 "1:spectrogram/0/1/nan",        //
+                 "1:spectrogram/0/1/x",          //
+                 "1:waveformLeft/0/1/1/5ec8f0",  // a colour that is not 8 hex digits
+                 "1:waveformLeft/0/1/1/FF5EC8F0", //
+                 "1:waveformLeft/0/1/1/0xff5ec8", //
+                 "1:waveformLeft/0/1/1/ff5ec8g0", //
+                 "1:waveformLeft/0/1/1/805ec8f0" }) // a colour that is not opaque
         {
             settings.setValue ("layout", stored);
             CAPTURE (stored);
@@ -179,4 +193,37 @@ TEST_CASE ("Layers in any order load in that order", "[preferences]")
     const auto expected = Layout::make ({ { 1, { LayerKind::waveform, { LayerKind::spectrogram, 0.5, 0.5 } } } });
     REQUIRE (expected.has_value());
     CHECK (readPreferences (settings).layout == *expected);
+}
+
+TEST_CASE ("Layer colours and opacity survive being saved and read back", "[preferences]")
+{
+    const auto layout = Layout::make ({ { 1, { LayerKind::waveform } },
+                                        { 3, { LayerKind::spectrogram, { LayerKind::waveform, 0.1, 0.3 }, LayerKind::waveformLeft, LayerKind::waveformRight } } })
+                            ->withLayerOpacity (0, LayerKind::waveform, 0.37) // at full height, only the opacity changed
+                            .withLayerColour (1, LayerKind::waveform, 0, 0xff102030)
+                            .withLayerColour (1, LayerKind::waveform, 1, 0xffa0b0c0)
+                            .withLayerColour (1, LayerKind::waveformRight, 0, 0xff00ff00)
+                            .withLayerOpacity (1, LayerKind::spectrogram, 0.0)
+                            .withLayerOpacity (1, LayerKind::waveformLeft, 1.0 / 3.0);
+
+    Preferences chosen;
+    chosen.layout = layout;
+
+    juce::PropertySet settings;
+    writePreferences (chosen, settings);
+
+    CHECK (readPreferences (settings).layout == layout);
+}
+
+TEST_CASE ("A Layout saved by an earlier version, without opacity or colours, loads with every Layer opaque in its default colours", "[preferences]")
+{
+    juce::PropertySet settings;
+    settings.setValue ("layout", "1:waveform/0/0.5,waveformRight;3:spectrogram/0.5/0.5");
+
+    const auto layers = readPreferences (settings).layout.getLanes()[0].layers;
+    REQUIRE (layers.size() == 2);
+    CHECK_THAT (layers[0].opacity, WithinAbs (1.0, 0.0));
+    CHECK (layers[0].getChannelColour (0) == 0xff5ec8f0);
+    CHECK (layers[0].getChannelColour (1) == 0xfff0a35e);
+    CHECK (layers[1].getChannelColour (0) == 0xfff0a35e);
 }
