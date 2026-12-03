@@ -37,6 +37,16 @@ TEST_CASE ("A valid arrangement of Lanes makes a Layout with exactly those Lanes
     CHECK (Layout::make (Layout::getDefault().getLanes()) == Layout::getDefault());
 }
 
+TEST_CASE ("A Lane may hold no Layers, as long as another Lane has one", "[layout]")
+{
+    const std::vector<LaneLayout> lanes { { 1, {} }, { 3, { LayerKind::spectrogram } }, { 2, {} } };
+
+    const auto layout = Layout::make (lanes);
+
+    REQUIRE (layout.has_value());
+    CHECK (layout->getLanes() == lanes);
+}
+
 TEST_CASE ("An arrangement that breaks a rule of every Layout makes no Layout", "[layout]")
 {
     SECTION ("No Lanes")
@@ -44,9 +54,10 @@ TEST_CASE ("An arrangement that breaks a rule of every Layout makes no Layout", 
         CHECK_FALSE (Layout::make ({}).has_value());
     }
 
-    SECTION ("A Lane with no Layers")
+    SECTION ("No Layer in any Lane")
     {
-        CHECK_FALSE (Layout::make ({ { 1, { LayerKind::waveform } }, { 1, {} } }).has_value());
+        CHECK_FALSE (Layout::make ({ { 1, {} } }).has_value());
+        CHECK_FALSE (Layout::make ({ { 1, {} }, { 3, {} } }).has_value());
     }
 
     SECTION ("The same Layer twice in one Lane")
@@ -223,6 +234,17 @@ TEST_CASE ("Adding a Lane above another puts it on top of that Lane", "[layout]"
     CHECK (above.getLaneHeights (400) == std::vector { 100, 50, 50, 200 });
 }
 
+TEST_CASE ("Adding a Lane with no Layer adds an empty Lane, at half its neighbour's height", "[layout]")
+{
+    const auto below = threeLanes (1, 1, 2).withLaneAdded (2, LanePosition::below, std::nullopt);
+
+    REQUIRE (below.getLanes().size() == 4);
+    CHECK (below.getLanes()[3].layers.empty());
+    CHECK (below.getLanes()[2].getKinds() == std::vector { LayerKind::waveformLeft });
+    CHECK (below.getLaneHeights (400) == std::vector { 100, 100, 100, 100 });
+    CHECK (Layout::make (below.getLanes()) == below);
+}
+
 TEST_CASE ("A Lane with an odd or the smallest height share still splits into exact halves", "[layout]")
 {
     const auto belowSpectrogram = Layout::getDefault().withLaneAdded (1, LanePosition::below, LayerKind::waveform);
@@ -303,6 +325,14 @@ TEST_CASE ("On a mono Source, Waveform L and Waveform R both show the Mono Chann
     CHECK_FALSE (getSingleChannel (LayerKind::waveform, 1).has_value());
 }
 
+TEST_CASE ("The only Lane with Layers cannot be removed, leaving only empty Lanes", "[layout]")
+{
+    const auto layout = *Layout::make ({ { 1, {} }, { 3, { LayerKind::spectrogram } }, { 2, {} } });
+
+    CHECK (layout.withLaneRemoved (1) == layout);
+    CHECK (layout.withLaneRemoved (0).getLanes() == std::vector<LaneLayout> { { 3, { LayerKind::spectrogram } }, { 2, {} } });
+}
+
 TEST_CASE ("Adding a Layer to a Lane draws it on top of the Lane's Layers, at the Lane's full height", "[layout]")
 {
     const auto layout = Layout::make ({ { 1, { LayerKind::waveform } }, { 3, { LayerKind::spectrogram, { LayerKind::waveformLeft, 0.0, 0.25 } } } });
@@ -351,16 +381,30 @@ TEST_CASE ("Removing a Layer from a Lane leaves its other Layers in order", "[la
            == std::vector { LayerKind::waveformLeft, LayerKind::waveformRight });
 }
 
-TEST_CASE ("A Lane's only Layer cannot be removed", "[layout]")
+TEST_CASE ("Removing a Lane's only Layer leaves the Lane empty, at its height", "[layout]")
 {
-    const auto layout = Layout::make ({ { 1, { LayerKind::waveform } }, { 1, { LayerKind::spectrogram, LayerKind::waveform } } });
+    const auto layout = Layout::make ({ { 1, { LayerKind::waveform } }, { 3, { LayerKind::spectrogram, LayerKind::waveform } } });
     REQUIRE (layout.has_value());
 
-    CHECK (layout->withLayerRemoved (0, LayerKind::waveform) == *layout);
+    const auto removed = layout->withLayerRemoved (0, LayerKind::waveform);
+
+    REQUIRE (removed.getLanes().size() == 2);
+    CHECK (removed.getLanes()[0] == LaneLayout { 1, {} });
+    CHECK (removed.getLanes()[1] == layout->getLanes()[1]);
+    CHECK (removed.getLaneHeights (400) == std::vector { 100, 300 });
+}
+
+TEST_CASE ("The last Layer of the whole Layout cannot be removed", "[layout]")
+{
+    const auto layout = Layout::make ({ { 1, {} }, { 1, { LayerKind::spectrogram, LayerKind::waveform } } });
+    REQUIRE (layout.has_value());
 
     const auto onlySpectrogram = layout->withLayerRemoved (1, LayerKind::waveform);
     CHECK (onlySpectrogram.getLanes()[1].getKinds() == std::vector { LayerKind::spectrogram });
     CHECK (onlySpectrogram.withLayerRemoved (1, LayerKind::spectrogram) == onlySpectrogram);
+
+    const auto one = *Layout::make ({ { 1, { LayerKind::waveformLeft } } });
+    CHECK (one.withLayerRemoved (0, LayerKind::waveformLeft) == one);
 }
 
 TEST_CASE ("Removing a Layer a Lane does not have, or from a Lane that is not there, leaves the Layout unchanged", "[layout]")

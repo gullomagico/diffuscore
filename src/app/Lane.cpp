@@ -187,8 +187,6 @@ Lane::LayerEntry Lane::makeEntry (const LayerLayout& layout, std::unique_ptr<Lay
 
 void Lane::setLayout (const LaneLayout& layout)
 {
-    jassert (! layout.layers.empty()); // a valid Layout always has some
-
     const auto sameKinds = std::equal (layout.layers.begin(), layout.layers.end(), layers.begin(), layers.end(),
                                        [] (const auto& a, const auto& b) { return a.kind == b.layout.kind; });
 
@@ -221,6 +219,11 @@ void Lane::setLayout (const LaneLayout& layout)
 
     resized();
     repaint();
+}
+
+bool Lane::hasLayers() const
+{
+    return ! layers.empty();
 }
 
 bool Lane::canDraw() const
@@ -290,8 +293,11 @@ void Lane::bringGripsToFront (LayerKind kind)
     updateControlsOrder();
 }
 
-LayerKind Lane::getLayerWithGripsInFront() const
+std::optional<LayerKind> Lane::getLayerWithGripsInFront() const
 {
+    if (layers.empty())
+        return std::nullopt;
+
     return gripsInFront.value_or (layers.back().layout.kind);
 }
 

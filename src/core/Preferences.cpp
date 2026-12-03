@@ -52,9 +52,9 @@ DecibelFloor readDecibelFloor (const juce::PropertySet& settings)
 // The Layout as text: the Lanes top to bottom, separated by ";", each as "<height share>:<Layers in drawing order>"
 // with the Layers separated by ",", each as "<kind>/<top>/<height>/<opacity>/<colours>", the place in shares of the
 // Lane's height, the opacity from 0 to 1 and each colour as 8 hex digits (AARRGGBB), separated by "/", e.g.
-// "1:waveform;3:spectrogram,waveform/0/0.25/0.5/ff5ec8f0/fff0a35e". A Layer opaque in its default colours is written
-// as "<kind>/<top>/<height>", or just "<kind>" at the Lane's full height, as earlier versions wrote every Layer: the
-// first wrote only the kinds, the next no opacity or colours.
+// "1:waveform;3:spectrogram,waveform/0/0.25/0.5/ff5ec8f0/fff0a35e"; an empty Lane is just "<height share>:". A Layer
+// opaque in its default colours is written as "<kind>/<top>/<height>", or just "<kind>" at the Lane's full height, as
+// earlier versions wrote every Layer: the first wrote only the kinds, the next no opacity or colours.
 const juce::String layoutKey = "layout";
 
 struct LayerName

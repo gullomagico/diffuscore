@@ -16,7 +16,8 @@ namespace diffuscore
     reaches the Lane's top) and a resize grip at its bottom. Where the controls of overlapping Layers collide, the
     top Layer's are in front, unless another Layer's were brought to the front (bringGripsToFront()).
 
-    It can draw once every one of its Layers is ready; until then, it shows the progress of the slowest. */
+    It can draw once every one of its Layers is ready; until then, it shows the progress of the slowest. A Lane with
+    no Layers draws the background alone, at once, and under Layout editing shows only its menu button. */
 class Lane final : public juce::Component
 {
 public:
@@ -33,7 +34,10 @@ public:
     /** How the Waveform maps amplitude to height, in any Layer that shows it; redraws at once if it changed. */
     void setAmplitudeScale (AmplitudeScale scale, DecibelFloor floor);
 
-    /** Whether every Layer has something to draw for the Source (their analyses have finished). */
+    /** Whether it draws any Layer. */
+    bool hasLayers() const;
+
+    /** Whether every Layer has something to draw for the Source (their analyses have finished): always, with none. */
     bool canDraw() const;
 
     /** To be called on SourceAnalyses::Listener::analysisResultsChanged(). */
@@ -49,8 +53,9 @@ public:
     /** Puts the controls (menu button and grips) of the Layer of this kind in front of the other Layers', without changing the drawing order. */
     void bringGripsToFront (LayerKind kind);
 
-    /** The Layer whose controls are in front of the others': the top one, unless another was brought to the front. */
-    LayerKind getLayerWithGripsInFront() const;
+    /** The Layer whose controls are in front of the others': the top one, unless another was brought to the front;
+        none without Layers. */
+    std::optional<LayerKind> getLayerWithGripsInFront() const;
 
     /** A grip on a Layer. */
     enum class Grip

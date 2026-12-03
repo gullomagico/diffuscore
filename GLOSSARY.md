@@ -49,7 +49,7 @@ The scrolling area under the time ruler on which the Score is read and written: 
 _Avoid_: Canvas, paper, page, view
 
 **Lane**:
-One horizontal band of the Sheet that holds Layers, stacked with the other Lanes under the time ruler as the Layout sets; it draws nothing itself. Every Lane shows the same Visible Range (see ADR-0007). A Lane whose only Layer is the Waveform at full height is called the Waveform Lane, and likewise for the Spectrogram.
+One horizontal band of the Sheet that holds Layers, or none (a blank band, as long as another Lane holds one), stacked with the other Lanes under the time ruler as the Layout sets; it draws nothing itself. Every Lane shows the same Visible Range (see ADR-0007). A Lane whose only Layer is the Waveform at full height is called the Waveform Lane, and likewise for the Spectrogram.
 _Avoid_: Section, panel, track, row
 
 **Layer**:

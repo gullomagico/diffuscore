@@ -103,7 +103,8 @@ public:
     static const Layout& getDefault();
 
     /** A Layout of these Lanes, top to bottom, or none if they break a rule of every Layout: at least one Lane;
-        in each Lane, a positive height share and at least one Layer, each kind at most once, in any order, each
+        at least one Layer, in any Lane; in each Lane, a positive height share and any number of Layers (none leaves
+        a blank band), each kind at most once, in any order, each
         inside the Lane with a positive height, an opacity from 0 to 1 and as many colours as its kind has, all
         opaque. The same kind may appear in several Lanes. */
     static std::optional<Layout> make (std::vector<LaneLayout> lanesTopToBottom);
@@ -121,10 +122,10 @@ public:
         other Lanes keep their heights. The heights stay proportions: they scale with the total height. */
     Layout withDividerDragged (int totalHeight, size_t dividerIndex, int distance, int minimumHeight) const;
 
-    /** This Layout with a new Lane of this one Layer added above or below the Lane at neighbourIndex (top is 0),
-        taking half that Lane's height, which keeps the other half; the other Lanes keep theirs. Unchanged if there
-        is no Lane at neighbourIndex. */
-    Layout withLaneAdded (size_t neighbourIndex, LanePosition position, LayerKind layer) const;
+    /** This Layout with a new Lane of this one Layer, or empty for none, added above or below the Lane at
+        neighbourIndex (top is 0), taking half that Lane's height, which keeps the other half; the other Lanes keep
+        theirs. Unchanged if there is no Lane at neighbourIndex. */
+    Layout withLaneAdded (size_t neighbourIndex, LanePosition position, std::optional<LayerKind> layer) const;
 
     /** This Layout with the Lane at laneIndex swapped with the one above it, each keeping its height and Layers;
         unchanged for the top Lane, or if there is no Lane at laneIndex. */
@@ -135,7 +136,8 @@ public:
     Layout withLaneMovedDown (size_t laneIndex) const;
 
     /** This Layout without the Lane at laneIndex, the others sharing its height by their own shares; unchanged
-        when it is the only Lane (a Layout always has one), or if there is no Lane at laneIndex. */
+        when it is the only Lane, or the only one with Layers (a Layout always has a Layer), or if there is no Lane at
+        laneIndex. */
     Layout withLaneRemoved (size_t laneIndex) const;
 
     /** This Layout with a Layer of this kind added to the Lane at laneIndex, at the Lane's full height, drawn on top
@@ -143,8 +145,8 @@ public:
     Layout withLayerAdded (size_t laneIndex, LayerKind kind) const;
 
     /** This Layout without the Layer of this kind in the Lane at laneIndex, its other Layers keeping their order.
-        Unchanged when it is the Lane's only Layer (a Lane always has one), when the Lane does not have it, or if
-        there is no Lane at laneIndex. */
+        Removing a Lane's only Layer leaves it empty. Unchanged when it is the only Layer of the whole Layout (a
+        Layout always has one), when the Lane does not have it, or if there is no Lane at laneIndex. */
     Layout withLayerRemoved (size_t laneIndex, LayerKind kind) const;
 
     /** This Layout after moving the Layer of this kind in the Lane at laneIndex by this distance in pixels, down

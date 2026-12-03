@@ -284,9 +284,10 @@ void LanesView::change (const std::function<void (Lanes&)>& changeLanes)
 
 void LanesView::updateCanZoom()
 {
-    // As soon as any Lane can draw: the others may still be analysing, each showing its own progress.
+    // As soon as any Lane can draw a Layer: the others may still be analysing, each showing its own progress. An empty
+    // Lane draws at once, but shows nothing to zoom into.
     lanes.setZoomAvailable (std::any_of (laneList.begin(), laneList.end(), [] (const auto& lane)
-                                         { return lane->canDraw(); }));
+                                         { return lane->hasLayers() && lane->canDraw(); }));
 }
 
 void LanesView::updateWidths()
@@ -376,6 +377,11 @@ void LanesView::showLaneMenu (size_t laneIndex, juce::Component& menuButton)
 
     juce::PopupMenu addAbove, addBelow;
 
+    addAbove.addItem (addChoice ([=] (const Layout& l) { return l.withLaneAdded (laneIndex, LanePosition::above, std::nullopt); }), "Empty");
+    addBelow.addItem (addChoice ([=] (const Layout& l) { return l.withLaneAdded (laneIndex, LanePosition::below, std::nullopt); }), "Empty");
+    addAbove.addSeparator();
+    addBelow.addSeparator();
+
     for (const auto kind : allLayerKinds)
     {
         if (! isOffered (kind))
@@ -397,8 +403,8 @@ void LanesView::showLaneMenu (size_t laneIndex, juce::Component& menuButton)
         if (! isOffered (kind) && ! ticked)
             continue;
 
-        // The last Layer stays: a Lane is never empty.
-        const auto enabled = ! ticked || lane.layers.size() > 1;
+        // The Layout's last Layer stays: a Layout is never empty, though a Lane may be.
+        const auto enabled = ! ticked || layout.withLayerRemoved (laneIndex, kind) != layout;
         menu.addItem (addChoice ([=] (const Layout& l)
                                  { return ticked ? l.withLayerRemoved (laneIndex, kind) : l.withLayerAdded (laneIndex, kind); }),
                       describeLayer (kind), enabled, ticked);
@@ -419,7 +425,8 @@ void LanesView::showLaneMenu (size_t laneIndex, juce::Component& menuButton)
     menu.addItem (addChoice ([=] (const Layout& l) { return l.withLaneMovedUp (laneIndex); }), "Move up", laneIndex > 0);
     menu.addItem (addChoice ([=] (const Layout& l) { return l.withLaneMovedDown (laneIndex); }), "Move down", laneIndex + 1 < numLanes);
     menu.addSeparator();
-    menu.addItem (addChoice ([=] (const Layout& l) { return l.withLaneRemoved (laneIndex); }), "Remove Lane", numLanes > 1);
+    menu.addItem (addChoice ([=] (const Layout& l) { return l.withLaneRemoved (laneIndex); }), "Remove Lane",
+                  layout.withLaneRemoved (laneIndex) != layout); // never the only Lane, or the only one with Layers
 
     showLayoutMenu (menu, menuButton, std::move (choices), [this, laneIndex] (int itemId)
                     { laneList[laneIndex]->bringGripsToFront ((LayerKind) (itemId - firstShowGripsItem)); });
@@ -444,7 +451,7 @@ void LanesView::showLayerMenu (size_t laneIndex, LayerKind kind, juce::Component
         menu.addItem (firstColourItem + (int) i, colourNames[i] + "...");
 
     menu.addSeparator();
-    menu.addItem (3, "Remove", layers.size() > 1); // a Lane is never empty
+    menu.addItem (3, "Remove", layout.withLayerRemoved (laneIndex, kind) != layout); // never the Layout's last Layer
 
     showLayoutMenu (menu, menuButton,
                     { [=] (const Layout& l) { return l.withLayerBroughtForward (laneIndex, kind); },

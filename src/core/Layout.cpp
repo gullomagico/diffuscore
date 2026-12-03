@@ -34,7 +34,7 @@ auto findLayer (Layers& layers, LayerKind kind)
 
 bool isValid (const LaneLayout& lane)
 {
-    if (lane.heightShare <= 0 || lane.layers.empty())
+    if (lane.heightShare <= 0)
         return false;
 
     const auto kinds = lane.getKinds();
@@ -137,8 +137,11 @@ const Layout& Layout::getDefault()
 
 std::optional<Layout> Layout::make (std::vector<LaneLayout> lanesTopToBottom)
 {
-    // Never empty, so there is always a Playhead to read and somewhere to click to seek (ADR-0008).
-    if (lanesTopToBottom.empty() || ! std::all_of (lanesTopToBottom.begin(), lanesTopToBottom.end(), [] (const auto& lane) { return isValid (lane); }))
+    // Never empty, so there is always a Playhead to read and somewhere to click to seek (ADR-0008); a Lane may
+    // hold no Layers, but some Lane holds one.
+    const auto hasALayer = std::any_of (lanesTopToBottom.begin(), lanesTopToBottom.end(), [] (const auto& lane) { return ! lane.layers.empty(); });
+
+    if (! hasALayer || ! std::all_of (lanesTopToBottom.begin(), lanesTopToBottom.end(), [] (const auto& lane) { return isValid (lane); }))
         return std::nullopt;
 
     return Layout { std::move (lanesTopToBottom) };
@@ -194,7 +197,7 @@ Layout Layout::withDividerDragged (int totalHeight, size_t dividerIndex, int dis
     return Layout { std::move (resized) };
 }
 
-Layout Layout::withLaneAdded (size_t neighbourIndex, LanePosition position, LayerKind layer) const
+Layout Layout::withLaneAdded (size_t neighbourIndex, LanePosition position, std::optional<LayerKind> layer) const
 {
     if (neighbourIndex >= lanes.size())
         return *this;
@@ -215,7 +218,12 @@ Layout Layout::withLaneAdded (size_t neighbourIndex, LanePosition position, Laye
     neighbour.heightShare = std::max (1, neighbour.heightShare - half);
 
     const auto at = added.begin() + (std::ptrdiff_t) neighbourIndex + (position == LanePosition::below ? 1 : 0);
-    added.insert (at, LaneLayout { half, { layer } });
+    LaneLayout lane { half, {} };
+
+    if (layer.has_value())
+        lane.layers.emplace_back (*layer);
+
+    added.insert (at, std::move (lane));
     return Layout { withSmallestShares (std::move (added)) };
 }
 
@@ -236,12 +244,13 @@ Layout Layout::withLaneMovedDown (size_t laneIndex) const
 
 Layout Layout::withLaneRemoved (size_t laneIndex) const
 {
-    if (lanes.size() <= 1 || laneIndex >= lanes.size())
+    if (laneIndex >= lanes.size())
         return *this;
 
     auto removed = lanes;
     removed.erase (removed.begin() + (std::ptrdiff_t) laneIndex);
-    return Layout { withSmallestShares (std::move (removed)) };
+    // Unchanged if that leaves no Lane, or no Layer.
+    return make (withSmallestShares (std::move (removed))).value_or (*this);
 }
 
 Layout Layout::withLayerAdded (size_t laneIndex, LayerKind kind) const
@@ -256,15 +265,16 @@ Layout Layout::withLayerAdded (size_t laneIndex, LayerKind kind) const
 
 Layout Layout::withLayerRemoved (size_t laneIndex, LayerKind kind) const
 {
-    // Never empty, so every Lane has something to draw.
-    if (laneIndex >= lanes.size() || lanes[laneIndex].layers.size() <= 1 || ! lanes[laneIndex].has (kind))
+    if (laneIndex >= lanes.size() || ! lanes[laneIndex].has (kind))
         return *this;
 
     auto removed = lanes;
     auto& layers = removed[laneIndex].layers;
     layers.erase (findLayer (layers, kind));
-    return Layout { std::move (removed) };
+    // A Lane may be left empty, but unchanged if that leaves no Layer in the Layout (ADR-0008).
+    return make (std::move (removed)).value_or (*this);
 }
+
 Layout Layout::withLayerChanged (size_t laneIndex, LayerKind kind, const std::function<void (LayerLayout&)>& change) const
 {
     if (laneIndex >= lanes.size() || ! lanes[laneIndex].has (kind))

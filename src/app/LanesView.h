@@ -17,17 +17,18 @@ namespace diffuscore
 
     While the Layout is editable, each Lane shows a menu button in its top-right corner opening the Lane menu
     (ADR-0009: the Layout changes only through such controls): tick or untick its Layers (Waveform L and R only for a
-    stereo Source; never the Lane's last Layer; a new one on top, at full height), bring one Layer's controls in front
-    of the others' (Show grips of, listing them top first), add a Lane above or below it (of one Layer chosen in a
-    submenu, at half its height), move it up or down, or remove it. Each Layer shows a menu button (Bring forward,
-    Send backward, Opacity, its colours for a Waveform Layer, Remove), a move grip dragging it up or down within its
+    stereo Source; never the Layout's last Layer, though a Lane may be left empty; a new one on top, at full height),
+    bring one Layer's controls in front of the others' (Show grips of, listing them top first), add a Lane above or
+    below it (empty, or of one Layer chosen in a submenu, at half its height), move it up or down, or remove it
+    (never the only Lane with Layers). Each Layer shows a menu button (Bring forward,
+    Send backward, Opacity, its colours for a Waveform Layer, Remove, unless it is the Layout's last), a move grip dragging it up or down within its
     Lane, and a resize grip changing its height down to a minimum (16 pixels), both stopping at the Lane's edges.
     Opacity and each colour open a callout by the Layer's menu button, a slider or a colour selector whose changes
     show at once. Menu changes are reported through onLayoutChanged at once; grip drags, as divider drags, once they
     end; opacity and colours, once their callout closes. A context click (right-click) does nothing, editable or not;
     any other click that is not on a control (a menu button, a grip, or a divider while editable) seeks.
 
-    Zoom and scroll become available as soon as any Lane can draw (ADR-0007), starting from the whole
+    Zoom and scroll become available as soon as any Lane can draw a Layer (ADR-0007), starting from the whole
     Source; a Lane still being analysed shows its own progress meanwhile. Ctrl/Cmd + wheel and pinch zoom around
     the mouse; horizontal scroll and Shift + wheel move the Visible Range. Until then, the Playhead and clicks
     map over the whole Source.

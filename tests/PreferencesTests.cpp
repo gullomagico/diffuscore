@@ -67,8 +67,9 @@ TEST_CASE ("Preferences that are not valid in the settings are replaced by a val
     {
         for (const auto* stored : {
                  "",                             // no Lanes
-                 "1:waveform;",                  // an empty Lane
-                 "1:",                           // a Lane with no Layers
+                 "1:waveform;",                  // a Lane with no height share
+                 "1:",                           // no Layer in any Lane
+                 "1:;2:",                        // no Layer in several Lanes
                  "1:waveform,,spectrogram",      // an empty Layer
                  "1:waveform,waveform",          // the same Layer twice in a Lane
                  "0:waveform",                   // a share that is not positive
@@ -172,6 +173,21 @@ TEST_CASE ("The Layout survives being saved and read back, leaving the other Pre
     CHECK (readBack.layout == *layout);
     CHECK (readBack.amplitudeScale == AmplitudeScale::decibel);
     CHECK (readBack.editor.style == FollowStyle::continuousScrolling);
+}
+
+TEST_CASE ("Empty Lanes survive being saved and read back", "[preferences]")
+{
+    const auto layout = Layout::make ({ { 1, {} }, { 3, { LayerKind::spectrogram } }, { 2, {} } });
+    REQUIRE (layout.has_value());
+
+    Preferences chosen;
+    chosen.layout = *layout;
+
+    juce::PropertySet settings;
+    writePreferences (chosen, settings);
+
+    CHECK (settings.getValue ("layout") == "1:;3:spectrogram;2:");
+    CHECK (readPreferences (settings).layout == *layout);
 }
 
 TEST_CASE ("A Layout saved by an earlier version, without Layer places, loads with every Layer at full height", "[preferences]")
