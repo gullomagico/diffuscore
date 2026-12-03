@@ -16,6 +16,12 @@ _Avoid_: Track, clip, file, audio
 An ordered collection of Scores, e.g. the movements of a long work or the programme of a concert.
 _Avoid_: Setlist, project
 
+## Scoring
+
+**Sign** _(planned)_:
+Anything the performer places on their Score to guide the diffusion, anchored at a time in the Source and at a height given as a share of the Sheet's height.
+_Avoid_: Mark, marker, symbol, annotation
+
 ## Modes
 
 **Editor mode**:
@@ -38,17 +44,25 @@ _Avoid_: Player, deck
 
 ## Display
 
+**Sheet**:
+The scrolling area under the time ruler on which the Score is read and written: the Lanes as a picture of the Source, and the Signs over them.
+_Avoid_: Canvas, paper, page, view
+
 **Lane**:
-One horizontal band of the main window showing the Source over time through one or more Layers, stacked with the others under the time ruler as the Layout sets. Every Lane shows the same Visible Range (see ADR-0007). A Lane whose only Layer is the Waveform is called the Waveform Lane, and likewise for the Spectrogram.
+One horizontal band of the Sheet that holds Layers, stacked with the other Lanes under the time ruler as the Layout sets; it draws nothing itself. Every Lane shows the same Visible Range (see ADR-0007). A Lane whose only Layer is the Waveform at full height is called the Waveform Lane, and likewise for the Spectrogram.
 _Avoid_: Section, panel, track, row
 
 **Layer**:
-One display drawn in a Lane: the Waveform, the Waveform of one Channel, or the Spectrogram. A Lane draws its Layers on top of each other; most Lanes have only one.
+One display placed in a Lane: the Waveform, the Waveform of one Channel, or the Spectrogram. Each Layer spans the full width and takes its own share of the Lane's height, at its own place in it, with its own colours and opacity; where Layers overlap, they are drawn in the Lane's order.
 _Avoid_: Overlay, display, view
 
 **Layout**:
-The performer's arrangement of the Lanes: which Lanes there are, their order and heights, and each one's Layers. One Preference shared by both modes, so the Score looks the same in rehearsal and in concert; by default, a Waveform Lane above a Spectrogram Lane.
+The performer's arrangement of the Lanes: which Lanes there are, their order and heights, and each one's Layers with their places, sizes and colours. One Preference shared by both modes, so the Score looks the same in rehearsal and in concert; by default, a Waveform Lane above a Spectrogram Lane.
 _Avoid_: Arrangement, preset, view
+
+**Layout editing**:
+A toggle in Editor mode under which the performer rearranges the Layout on the Sheet itself; off, the Sheet shows no Layout controls.
+_Avoid_: Layout mode, edit layout mode
 
 **Waveform**:
 The amplitude of each Channel of a Source over time, as shown in the main window. For stereo, L's magnitude rises above a zero line and R's falls below it, each in its own colour; for mono, the single Channel's signed waveform fills the whole height. How height maps to amplitude is set by the Amplitude scale, with full scale at the edge. A Layer can also show the Waveform of a single Channel of a stereo Source, drawn like mono.
