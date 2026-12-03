@@ -50,12 +50,6 @@ public:
     double getProgress (const SourceAnalyses& analyses) const override { return analyses.getWaveformProgress(); }
     juce::String describeProgress() const override { return "Analysing the Waveform..."; }
 
-    void paintBackground (juce::Graphics& g, juce::Rectangle<int> area) const override
-    {
-        g.setColour (waveformColours::background);
-        g.fillRect (area);
-    }
-
     void paint (juce::Graphics& g, juce::Rectangle<int> area, const SourceAnalyses& analyses, const VisibleRange& range) override
     {
         const auto* waveform = analyses.getWaveform();
@@ -64,6 +58,10 @@ public:
             return;
 
         const auto singleChannel = getSingleChannel (kind, waveform->numChannels);
+
+        // Opaque: the image is transparent but for the Waveform, so whatever is drawn under this Layer would show.
+        g.setColour (waveformColours::background);
+        g.fillRect (area);
 
         g.drawImage (image.get (g, area, range, [&] (int width, int height)
                                 { return renderWaveformImage (*waveform, range, width, height, amplitudeScale, decibelFloor, singleChannel); }),
@@ -109,7 +107,7 @@ private:
     CachedImage image;
 };
 
-/** The Spectrogram. Opaque, so always the bottom Layer of its Lane. */
+/** The Spectrogram. Opaque: it hides whatever is drawn under it. */
 class SpectrogramLayer final : public Layer
 {
 public:
@@ -132,9 +130,18 @@ private:
 };
 } // namespace
 
-void Layer::paintBackground (juce::Graphics&, juce::Rectangle<int>) const
+juce::String describeLayer (LayerKind kind)
 {
-    // Nothing: the dividers' colour shows through.
+    switch (kind)
+    {
+        case LayerKind::waveform: return "Waveform";
+        case LayerKind::waveformLeft: return "Waveform L";
+        case LayerKind::waveformRight: return "Waveform R";
+        case LayerKind::spectrogram: return "Spectrogram";
+    }
+
+    jassertfalse;
+    return {};
 }
 
 std::unique_ptr<Layer> makeLayer (LayerKind kind)

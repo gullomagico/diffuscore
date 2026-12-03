@@ -14,23 +14,11 @@ constexpr double movePerWheelUnit = 0.5; // fraction of the Visible Range's leng
 constexpr int dividerHeight = 2;
 constexpr int dividerGrabMargin = 3; // around the divider, which is too thin to grab alone
 constexpr int minimumLaneHeight = 32; // when dragging a divider
+constexpr int minimumLayerHeight = 16; // when resizing a Layer
+constexpr int firstShowGripsItem = 10000; // Show grips of: this + the LayerKind; above every Layout choice's item ID
 const juce::Colour dividerColour { 0xff3a3a44 };
 // In the order the Lane menu lists them.
 constexpr std::array allLayerKinds { LayerKind::waveform, LayerKind::waveformLeft, LayerKind::waveformRight, LayerKind::spectrogram };
-
-juce::String describeLayer (LayerKind kind)
-{
-    switch (kind)
-    {
-        case LayerKind::waveform: return "Waveform";
-        case LayerKind::waveformLeft: return "Waveform L";
-        case LayerKind::waveformRight: return "Waveform R";
-        case LayerKind::spectrogram: return "Spectrogram";
-    }
-
-    jassertfalse;
-    return {};
-}
 
 } // namespace
 
@@ -49,6 +37,7 @@ LanesView::~LanesView()
 void LanesView::setLayout (const Layout& newLayout)
 {
     dividerDrag.reset();
+    gripDrag.reset();
     applyLayout (newLayout);
 }
 
@@ -57,14 +46,16 @@ void LanesView::applyLayout (const Layout& newLayout)
     if (newLayout == layout && ! laneList.empty())
         return;
 
-    const auto sameLayers = std::equal (newLayout.getLanes().begin(), newLayout.getLanes().end(),
-                                        layout.getLanes().begin(), layout.getLanes().end(),
-                                        [] (const auto& a, const auto& b) { return a.layers == b.layers; });
     layout = newLayout;
 
-    if (sameLayers && ! laneList.empty())
+    if (laneList.size() == layout.getLanes().size())
     {
-        resized(); // only the heights changed, as while dragging a divider
+        // The Lanes stay, keeping what their Layers drew: only their Layers, places or heights changed, as while
+        // dragging a divider or a grip.
+        for (size_t i = 0; i < laneList.size(); ++i)
+            laneList[i]->setLayout (layout.getLanes()[i]);
+
+        resized();
         return;
     }
 
@@ -75,19 +66,53 @@ void LanesView::applyLayout (const Layout& newLayout)
         auto& lane = *laneList.emplace_back (std::make_unique<Lane> (analyses, laneLayout));
         lane.setAmplitudeScale (amplitudeScale, decibelFloor);
         lane.setVisibleRange (lanes.getVisibleRange());
-        lane.setMenuButtonVisible (layoutEditable);
-        lane.onMenuButtonClicked = [this, lanePtr = &lane] (juce::Component& button)
-        {
-            // Looked up at the click, as Lanes may have been rebuilt or moved since this one was.
-            const auto found = std::find_if (laneList.begin(), laneList.end(), [lanePtr] (const auto& l) { return l.get() == lanePtr; });
+        lane.setControlsVisible (layoutEditable);
 
-            if (layoutEditable && found != laneList.end())
-                showLaneMenu ((size_t) std::distance (laneList.begin(), found), button);
+        // Each looks its Lane up when called, as Lanes may have been rebuilt or moved since this one was.
+        lane.onMenuButtonClicked = [this, &lane] (juce::Component& button)
+        {
+            if (const auto index = indexOf (lane); layoutEditable && index.has_value())
+                showLaneMenu (*index, button);
         };
+        lane.onLayerMenuButtonClicked = [this, &lane] (LayerKind kind, juce::Component& button)
+        {
+            if (const auto index = indexOf (lane); layoutEditable && index.has_value())
+                showLayerMenu (*index, kind, button);
+        };
+        lane.onGripPressed = [this, &lane] (LayerKind kind, Lane::Grip grip)
+        {
+            if (const auto index = indexOf (lane); layoutEditable && index.has_value())
+                startGripDrag (*index, kind, grip);
+        };
+        lane.onGripDragged = [this] (int distance) { dragGrip (distance); };
+        lane.onGripReleased = [this] { endDrag(); };
         addAndMakeVisible (lane);
     }
 
     resized(); // lays out the new Lanes, and updates Zoom for them
+}
+
+std::optional<size_t> LanesView::indexOf (const Lane& lane) const
+{
+    const auto found = std::find_if (laneList.begin(), laneList.end(), [&lane] (const auto& l) { return l.get() == &lane; });
+    return found != laneList.end() ? std::optional ((size_t) std::distance (laneList.begin(), found)) : std::nullopt;
+}
+
+void LanesView::startGripDrag (size_t laneIndex, LayerKind kind, Lane::Grip grip)
+{
+    endDrag(); // one drag at a time
+    gripDrag = GripDrag { laneIndex, kind, grip, layout };
+}
+
+void LanesView::dragGrip (int distance)
+{
+    if (! gripDrag.has_value() || gripDrag->laneIndex >= laneList.size())
+        return;
+
+    const auto laneHeight = laneList[gripDrag->laneIndex]->getHeight();
+    const auto& start = gripDrag->layoutAtStart;
+    applyLayout (gripDrag->grip == Lane::Grip::move ? start.withLayerMoved (gripDrag->laneIndex, gripDrag->kind, laneHeight, distance)
+                                                    : start.withLayerResized (gripDrag->laneIndex, gripDrag->kind, laneHeight, distance, minimumLayerHeight));
 }
 
 void LanesView::setLayoutEditable (bool shouldBeEditable)
@@ -95,21 +120,22 @@ void LanesView::setLayoutEditable (bool shouldBeEditable)
     layoutEditable = shouldBeEditable;
 
     if (! layoutEditable)
-        endDividerDrag();
+        endDrag();
 
     for (auto& lane : laneList)
-        lane->setMenuButtonVisible (layoutEditable);
+        lane->setControlsVisible (layoutEditable);
 
     setMouseCursor (juce::MouseCursor::NormalCursor);
 }
 
-void LanesView::endDividerDrag()
+void LanesView::endDrag()
 {
-    if (! dividerDrag.has_value())
+    if (! dividerDrag.has_value() && ! gripDrag.has_value())
         return;
 
-    const auto changed = layout != dividerDrag->layoutAtStart;
+    const auto changed = layout != (dividerDrag.has_value() ? dividerDrag->layoutAtStart : gripDrag->layoutAtStart);
     dividerDrag.reset();
+    gripDrag.reset();
 
     // Once per drag, not on every mouse move.
     if (changed)
@@ -313,6 +339,14 @@ void LanesView::showLaneMenu (size_t laneIndex, juce::Component& menuButton)
                       describeLayer (kind), enabled, ticked);
     }
 
+    // The Lane's Layers top first, as they are seen; choosing one brings its controls to the front.
+    juce::PopupMenu showGripsOf;
+    const auto inFront = laneList[laneIndex]->getLayerWithGripsInFront();
+
+    for (auto it = lane.layers.rbegin(); it != lane.layers.rend(); ++it)
+        showGripsOf.addItem (firstShowGripsItem + (int) it->kind, describeLayer (it->kind), true, it->kind == inFront);
+
+    menu.addSubMenu ("Show grips of", showGripsOf, lane.layers.size() > 1);
     menu.addSeparator();
     menu.addSubMenu ("Add Lane above", addAbove);
     menu.addSubMenu ("Add Lane below", addBelow);
@@ -322,14 +356,46 @@ void LanesView::showLaneMenu (size_t laneIndex, juce::Component& menuButton)
     menu.addSeparator();
     menu.addItem (addChoice ([=] (const Layout& l) { return l.withLaneRemoved (laneIndex); }), "Remove Lane", numLanes > 1);
 
-    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&menuButton), [safeThis = juce::Component::SafePointer (this), choices, layoutAtOpen = layout] (int result)
+    showLayoutMenu (menu, menuButton, std::move (choices), [this, laneIndex] (int itemId)
+                    { laneList[laneIndex]->bringGripsToFront ((LayerKind) (itemId - firstShowGripsItem)); });
+}
+
+void LanesView::showLayerMenu (size_t laneIndex, LayerKind kind, juce::Component& menuButton)
+{
+    const auto& layers = layout.getLanes()[laneIndex].layers;
+    const auto isTop = layers.back().kind == kind;
+    const auto isBottom = layers.front().kind == kind;
+
+    juce::PopupMenu menu;
+    menu.addSectionHeader (describeLayer (kind));
+    menu.addItem (1, "Bring forward", ! isTop);
+    menu.addItem (2, "Send backward", ! isBottom);
+    menu.addSeparator();
+    menu.addItem (3, "Remove", layers.size() > 1); // a Lane is never empty
+
+    showLayoutMenu (menu, menuButton,
+                    { [=] (const Layout& l) { return l.withLayerBroughtForward (laneIndex, kind); },
+                      [=] (const Layout& l) { return l.withLayerSentBackward (laneIndex, kind); },
+                      [=] (const Layout& l) { return l.withLayerRemoved (laneIndex, kind); } });
+}
+
+void LanesView::showLayoutMenu (juce::PopupMenu menu, juce::Component& button, std::vector<std::function<Layout (const Layout&)>> choices,
+                                std::function<void (int itemId)> onOtherItem)
+{
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&button),
+                        [safeThis = juce::Component::SafePointer (this), choices = std::move (choices), onOtherItem = std::move (onOtherItem), layoutAtOpen = layout] (int result)
                         {
-                            if (result > 0 && safeThis != nullptr)
-                                safeThis->applyLaneMenuChoice (layoutAtOpen, choices[(size_t) result - 1] (layoutAtOpen));
+                            if (result <= 0 || safeThis == nullptr)
+                                return;
+
+                            if ((size_t) result <= choices.size())
+                                safeThis->applyMenuChoice (layoutAtOpen, choices[(size_t) result - 1] (layoutAtOpen));
+                            else if (onOtherItem != nullptr && safeThis->layout == layoutAtOpen && safeThis->layoutEditable)
+                                onOtherItem (result);
                         });
 }
 
-void LanesView::applyLaneMenuChoice (const Layout& layoutAtOpen, const Layout& newLayout)
+void LanesView::applyMenuChoice (const Layout& layoutAtOpen, const Layout& newLayout)
 {
     // The Layout may have changed while the menu was open (Reset Layout, say), and the choice was made for the
     // Lanes the performer saw.
@@ -358,6 +424,7 @@ void LanesView::mouseDown (const juce::MouseEvent& event)
 
     if (const auto divider = dividerAt (event.position.y))
     {
+        endDrag(); // one drag at a time
         dividerDrag = DividerDrag { *divider, layout, event.position.y };
         return; // never seeks
     }
@@ -383,13 +450,13 @@ void LanesView::mouseUp (const juce::MouseEvent& event)
     if (! dividerDrag.has_value())
         return;
 
-    endDividerDrag();
+    endDrag();
     mouseMove (event); // the mouse may have left the divider's grab area, held back by the minimum height
 }
 
 void LanesView::mouseWheelMove (const juce::MouseEvent& event, const juce::MouseWheelDetails& wheel)
 {
-    if (! canZoom() || dividerDrag.has_value()) // dragging a divider never zooms or scrolls
+    if (! canZoom() || dividerDrag.has_value() || gripDrag.has_value()) // dragging never zooms or scrolls
         return;
 
     if (event.mods.isCommandDown())
@@ -410,7 +477,7 @@ void LanesView::mouseWheelMove (const juce::MouseEvent& event, const juce::Mouse
 
 void LanesView::mouseMagnify (const juce::MouseEvent& event, float scaleFactor)
 {
-    if (dividerDrag.has_value())
+    if (dividerDrag.has_value() || gripDrag.has_value())
         return;
 
     change ([&] (Lanes& shared) { shared.zoomAt (scaleFactor, fractionAtX (event.position.x)); });

@@ -1,7 +1,10 @@
 #include "Preferences.h"
 
 #include <algorithm>
+#include <array>
+#include <charconv>
 #include <cmath>
+#include <system_error>
 
 namespace diffuscore
 {
@@ -47,7 +50,8 @@ DecibelFloor readDecibelFloor (const juce::PropertySet& settings)
 }
 
 // The Layout as text: the Lanes top to bottom, separated by ";", each as "<height share>:<Layers in drawing order>"
-// with the Layers separated by ",", e.g. "1:waveform;3:spectrogram".
+// with the Layers separated by ",", each as "<kind>/<top>/<height>" in shares of the Lane's height, or just "<kind>"
+// at the Lane's full height, e.g. "1:waveform;3:spectrogram,waveform/0/0.25". Earlier versions wrote only the kinds.
 const juce::String layoutKey = "layout";
 
 struct LayerName
@@ -82,6 +86,60 @@ std::optional<LayerKind> layerFromText (const juce::String& text)
     return std::nullopt;
 }
 
+/** The shortest text that reads back as exactly this number. */
+juce::String shareToText (double share)
+{
+    std::array<char, 32> buffer {};
+    const auto result = std::to_chars (buffer.data(), buffer.data() + buffer.size(), share);
+    jassert (result.ec == std::errc {});
+    return juce::String (buffer.data(), (size_t) (result.ptr - buffer.data()));
+}
+
+/** The number this whole text is, written as shareToText() writes it; none for anything else. */
+std::optional<double> shareFromText (const juce::String& text)
+{
+    const auto utf8 = text.toStdString();
+    auto share = 0.0;
+    const auto result = std::from_chars (utf8.data(), utf8.data() + utf8.size(), share);
+
+    if (result.ec != std::errc {} || result.ptr != utf8.data() + utf8.size())
+        return std::nullopt;
+
+    return share;
+}
+
+juce::String toText (const LayerLayout& layer)
+{
+    if (juce::exactlyEqual (layer.top, 0.0) && juce::exactlyEqual (layer.height, 1.0))
+        return toText (layer.kind); // as earlier versions wrote every Layer
+
+    return toText (layer.kind) + "/" + shareToText (layer.top) + "/" + shareToText (layer.height);
+}
+
+std::optional<LayerLayout> layerLayoutFromText (const juce::String& text)
+{
+    const auto parts = juce::StringArray::fromTokens (text, "/", {});
+
+    if (parts.size() != 1 && parts.size() != 3)
+        return std::nullopt;
+
+    const auto kind = layerFromText (parts[0]);
+
+    if (! kind.has_value())
+        return std::nullopt;
+
+    if (parts.size() == 1)
+        return LayerLayout { *kind }; // at full height, as earlier versions placed every Layer
+
+    const auto top = shareFromText (parts[1]);
+    const auto height = shareFromText (parts[2]);
+
+    if (! top.has_value() || ! height.has_value())
+        return std::nullopt;
+
+    return LayerLayout { *kind, *top, *height }; // Layout::make() checks the place
+}
+
 juce::String toText (const Layout& layout)
 {
     juce::StringArray lanes;
@@ -90,8 +148,8 @@ juce::String toText (const Layout& layout)
     {
         juce::StringArray layers;
 
-        for (const auto kind : lane.layers)
-            layers.add (toText (kind));
+        for (const auto& layer : lane.layers)
+            layers.add (toText (layer));
 
         lanes.add (juce::String (lane.heightShare) + ":" + layers.joinIntoString (","));
     }
@@ -114,12 +172,12 @@ std::optional<Layout> layoutFromText (const juce::String& text)
 
         for (const auto& layerText : juce::StringArray::fromTokens (laneText.fromFirstOccurrenceOf (":", false, false), ",", {}))
         {
-            const auto kind = layerFromText (layerText);
+            const auto layer = layerLayoutFromText (layerText);
 
-            if (! kind.has_value())
+            if (! layer.has_value())
                 return std::nullopt;
 
-            lane.layers.push_back (*kind);
+            lane.layers.push_back (*layer);
         }
 
         lanes.push_back (std::move (lane));

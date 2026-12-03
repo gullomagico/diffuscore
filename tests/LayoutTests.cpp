@@ -2,6 +2,7 @@
 
 #include <Layout.h>
 
+#include <cmath>
 #include <limits>
 
 using namespace diffuscore;
@@ -12,9 +13,9 @@ TEST_CASE ("The default Layout: a Waveform Lane above a Spectrogram Lane, at 1:3
 
     REQUIRE (lanes.size() == 2);
     CHECK (lanes[0].heightShare == 1);
-    CHECK (lanes[0].layers == std::vector { LayerKind::waveform });
+    CHECK (lanes[0].getKinds() == std::vector { LayerKind::waveform });
     CHECK (lanes[1].heightShare == 3);
-    CHECK (lanes[1].layers == std::vector { LayerKind::spectrogram });
+    CHECK (lanes[1].getKinds() == std::vector { LayerKind::spectrogram });
 }
 
 TEST_CASE ("A valid arrangement of Lanes makes a Layout with exactly those Lanes", "[layout]")
@@ -51,10 +52,19 @@ TEST_CASE ("An arrangement that breaks a rule of every Layout makes no Layout", 
         CHECK_FALSE (Layout::make ({ { 1, { LayerKind::spectrogram, LayerKind::waveform, LayerKind::spectrogram } } }).has_value());
     }
 
-    SECTION ("The Spectrogram drawn over another Layer in its Lane, so not the bottom Layer")
+    SECTION ("A Layer reaching outside its Lane")
     {
-        CHECK_FALSE (Layout::make ({ { 1, { LayerKind::waveform, LayerKind::spectrogram } } }).has_value());
-        CHECK_FALSE (Layout::make ({ { 1, { LayerKind::waveformLeft, LayerKind::spectrogram, LayerKind::waveformRight } } }).has_value());
+        CHECK_FALSE (Layout::make ({ { 1, { { LayerKind::waveform, -0.1, 0.5 } } } }).has_value());
+        CHECK_FALSE (Layout::make ({ { 1, { { LayerKind::waveform, 0.6, 0.5 } } } }).has_value());
+        CHECK_FALSE (Layout::make ({ { 1, { { LayerKind::waveform, 0.0, 1.5 } } } }).has_value());
+        CHECK_FALSE (Layout::make ({ { 1, { { LayerKind::waveform, std::nan (""), 0.5 } } } }).has_value());
+        CHECK_FALSE (Layout::make ({ { 1, { { LayerKind::waveform, 0.0, std::numeric_limits<double>::infinity() } } } }).has_value());
+    }
+
+    SECTION ("A Layer whose height is not positive")
+    {
+        CHECK_FALSE (Layout::make ({ { 1, { { LayerKind::waveform, 0.5, 0.0 } } } }).has_value());
+        CHECK_FALSE (Layout::make ({ { 1, { { LayerKind::waveform, 0.5, -0.2 } } } }).has_value());
     }
 
     SECTION ("A height share that is not positive")
@@ -62,6 +72,19 @@ TEST_CASE ("An arrangement that breaks a rule of every Layout makes no Layout", 
         CHECK_FALSE (Layout::make ({ { 0, { LayerKind::waveform } } }).has_value());
         CHECK_FALSE (Layout::make ({ { 1, { LayerKind::waveform } }, { -3, { LayerKind::spectrogram } } }).has_value());
     }
+}
+
+TEST_CASE ("A Lane's Layers may be in any order, each at its own place inside the Lane", "[layout]")
+{
+    const std::vector<LaneLayout> lanes {
+        { 1, { LayerKind::waveform, LayerKind::spectrogram } },
+        { 2, { { LayerKind::spectrogram, 0.25, 0.75 }, { LayerKind::waveformLeft, 0.0, 0.25 }, { LayerKind::waveformRight, 0.1, 0.2 } } },
+    };
+
+    const auto layout = Layout::make (lanes);
+
+    REQUIRE (layout.has_value());
+    CHECK (layout->getLanes() == lanes);
 }
 
 TEST_CASE ("The same Layer may appear in several Lanes", "[layout]")
@@ -151,8 +174,8 @@ TEST_CASE ("Adding a Lane next to another puts it above or below with the chosen
 
     const auto below = layout.withLaneAdded (2, LanePosition::below, LayerKind::spectrogram);
     REQUIRE (below.getLanes().size() == 4);
-    CHECK (below.getLanes()[3].layers == std::vector { LayerKind::spectrogram });
-    CHECK (below.getLanes()[2].layers == std::vector { LayerKind::waveformLeft });
+    CHECK (below.getLanes()[3].getKinds() == std::vector { LayerKind::spectrogram });
+    CHECK (below.getLanes()[2].getKinds() == std::vector { LayerKind::waveformLeft });
     CHECK (below.getLaneHeights (400) == std::vector { 100, 100, 100, 100 });
 }
 
@@ -161,8 +184,8 @@ TEST_CASE ("Adding a Lane above another puts it on top of that Lane", "[layout]"
     const auto above = threeLanes (1, 1, 2).withLaneAdded (1, LanePosition::above, LayerKind::waveformRight);
 
     REQUIRE (above.getLanes().size() == 4);
-    CHECK (above.getLanes()[1].layers == std::vector { LayerKind::waveformRight });
-    CHECK (above.getLanes()[2].layers == std::vector { LayerKind::spectrogram });
+    CHECK (above.getLanes()[1].getKinds() == std::vector { LayerKind::waveformRight });
+    CHECK (above.getLanes()[2].getKinds() == std::vector { LayerKind::spectrogram });
     CHECK (above.getLaneHeights (400) == std::vector { 100, 50, 50, 200 });
 }
 
@@ -201,8 +224,8 @@ TEST_CASE ("Removing a Lane leaves the others in order, sharing its height by th
     const auto removed = threeLanes (1, 1, 2).withLaneRemoved (1);
 
     REQUIRE (removed.getLanes().size() == 2);
-    CHECK (removed.getLanes()[0].layers == std::vector { LayerKind::waveform });
-    CHECK (removed.getLanes()[1].layers == std::vector { LayerKind::waveformLeft });
+    CHECK (removed.getLanes()[0].getKinds() == std::vector { LayerKind::waveform });
+    CHECK (removed.getLanes()[1].getKinds() == std::vector { LayerKind::waveformLeft });
     CHECK (removed.getLaneHeights (300) == std::vector { 100, 200 });
 }
 
@@ -246,9 +269,9 @@ TEST_CASE ("On a mono Source, Waveform L and Waveform R both show the Mono Chann
     CHECK_FALSE (getSingleChannel (LayerKind::waveform, 1).has_value());
 }
 
-TEST_CASE ("Adding a Waveform Layer to a Lane draws it on top of the Lane's Layers", "[layout]")
+TEST_CASE ("Adding a Layer to a Lane draws it on top of the Lane's Layers, at the Lane's full height", "[layout]")
 {
-    const auto layout = Layout::make ({ { 1, { LayerKind::waveform } }, { 3, { LayerKind::spectrogram, LayerKind::waveformLeft } } });
+    const auto layout = Layout::make ({ { 1, { LayerKind::waveform } }, { 3, { LayerKind::spectrogram, { LayerKind::waveformLeft, 0.0, 0.25 } } } });
     REQUIRE (layout.has_value());
 
     const auto added = layout->withLayerAdded (1, LayerKind::waveformRight);
@@ -256,16 +279,17 @@ TEST_CASE ("Adding a Waveform Layer to a Lane draws it on top of the Lane's Laye
     REQUIRE (added.getLanes().size() == 2);
     CHECK (added.getLanes()[0] == layout->getLanes()[0]);
     CHECK (added.getLanes()[1].heightShare == 3);
-    CHECK (added.getLanes()[1].layers == std::vector { LayerKind::spectrogram, LayerKind::waveformLeft, LayerKind::waveformRight });
+    CHECK (added.getLanes()[1].layers
+           == std::vector<LayerLayout> { LayerKind::spectrogram, { LayerKind::waveformLeft, 0.0, 0.25 }, { LayerKind::waveformRight, 0.0, 1.0 } });
 }
 
-TEST_CASE ("Adding the Spectrogram to a Lane puts it underneath the Lane's other Layers", "[layout]")
+TEST_CASE ("The Spectrogram added to a Waveform Lane goes on top too", "[layout]")
 {
     const auto layout = Layout::make ({ { 1, { LayerKind::waveformLeft, LayerKind::waveformRight } } });
     REQUIRE (layout.has_value());
 
-    CHECK (layout->withLayerAdded (0, LayerKind::spectrogram).getLanes()[0].layers
-           == std::vector { LayerKind::spectrogram, LayerKind::waveformLeft, LayerKind::waveformRight });
+    CHECK (layout->withLayerAdded (0, LayerKind::spectrogram).getLanes()[0].getKinds()
+           == std::vector { LayerKind::waveformLeft, LayerKind::waveformRight, LayerKind::spectrogram });
 }
 
 TEST_CASE ("Adding a Layer a Lane already has, or to a Lane that is not there, leaves the Layout unchanged", "[layout]")
@@ -287,9 +311,9 @@ TEST_CASE ("Removing a Layer from a Lane leaves its other Layers in order", "[la
     const auto withoutLeft = layout->withLayerRemoved (1, LayerKind::waveformLeft);
     CHECK (withoutLeft.getLanes()[0] == layout->getLanes()[0]);
     CHECK (withoutLeft.getLanes()[1].heightShare == 3);
-    CHECK (withoutLeft.getLanes()[1].layers == std::vector { LayerKind::spectrogram, LayerKind::waveformRight });
+    CHECK (withoutLeft.getLanes()[1].getKinds() == std::vector { LayerKind::spectrogram, LayerKind::waveformRight });
 
-    CHECK (layout->withLayerRemoved (1, LayerKind::spectrogram).getLanes()[1].layers
+    CHECK (layout->withLayerRemoved (1, LayerKind::spectrogram).getLanes()[1].getKinds()
            == std::vector { LayerKind::waveformLeft, LayerKind::waveformRight });
 }
 
@@ -301,7 +325,7 @@ TEST_CASE ("A Lane's only Layer cannot be removed", "[layout]")
     CHECK (layout->withLayerRemoved (0, LayerKind::waveform) == *layout);
 
     const auto onlySpectrogram = layout->withLayerRemoved (1, LayerKind::waveform);
-    CHECK (onlySpectrogram.getLanes()[1].layers == std::vector { LayerKind::spectrogram });
+    CHECK (onlySpectrogram.getLanes()[1].getKinds() == std::vector { LayerKind::spectrogram });
     CHECK (onlySpectrogram.withLayerRemoved (1, LayerKind::spectrogram) == onlySpectrogram);
 }
 
@@ -312,4 +336,155 @@ TEST_CASE ("Removing a Layer a Lane does not have, or from a Lane that is not th
 
     CHECK (layout->withLayerRemoved (0, LayerKind::waveformLeft) == *layout);
     CHECK (layout->withLayerRemoved (1, LayerKind::waveform) == *layout);
+}
+
+TEST_CASE ("A Layer covers the rows of its place in its Lane, scaling with the Lane's height", "[layout]")
+{
+    CHECK (LayerLayout { LayerKind::waveform }.getPixelSpan (400) == PixelSpan { 0, 400 });
+    CHECK (LayerLayout (LayerKind::waveform, 0.25, 0.5).getPixelSpan (400) == PixelSpan { 100, 200 });
+    CHECK (LayerLayout (LayerKind::waveform, 0.25, 0.5).getPixelSpan (800) == PixelSpan { 200, 400 });
+    CHECK (LayerLayout (LayerKind::waveform, 0.25, 0.5).getPixelSpan (0) == PixelSpan { 0, 0 });
+
+    // Its edges round to the nearest row, so Layers that meet in shares meet in rows.
+    CHECK (LayerLayout (LayerKind::waveform, 0.0, 1.0 / 3.0).getPixelSpan (100) == PixelSpan { 0, 33 });
+    CHECK (LayerLayout (LayerKind::waveform, 1.0 / 3.0, 1.0 / 3.0).getPixelSpan (100) == PixelSpan { 33, 34 });
+    CHECK (LayerLayout (LayerKind::waveform, 2.0 / 3.0, 1.0 / 3.0).getPixelSpan (100) == PixelSpan { 67, 33 });
+}
+
+namespace
+{
+/** A full-height Spectrogram under a Waveform across the top quarter, in one Lane, below a Waveform Lane. */
+Layout smallWaveformOverSpectrogram()
+{
+    return layoutOf ({ { 1, { LayerKind::waveform } }, { 3, { LayerKind::spectrogram, { LayerKind::waveform, 0.0, 0.25 } } } });
+}
+
+PixelSpan spanOf (const Layout& layout, size_t laneIndex, size_t layerIndex, int laneHeight)
+{
+    return layout.getLanes()[laneIndex].layers[layerIndex].getPixelSpan (laneHeight);
+}
+} // namespace
+
+TEST_CASE ("Moving a Layer moves it up or down within its Lane by the distance dragged, its height unchanged", "[layout]")
+{
+    const auto layout = smallWaveformOverSpectrogram(); // the Waveform at rows 0 to 100 of 400
+
+    const auto down = layout.withLayerMoved (1, LayerKind::waveform, 400, 120);
+    CHECK (spanOf (down, 1, 1, 400) == PixelSpan { 120, 100 });
+    CHECK (spanOf (down.withLayerMoved (1, LayerKind::waveform, 400, -20), 1, 1, 400) == PixelSpan { 100, 100 });
+
+    // Nothing else moves.
+    CHECK (down.getLanes()[0] == layout.getLanes()[0]);
+    CHECK (down.getLanes()[1].layers[0] == layout.getLanes()[1].layers[0]);
+    CHECK (Layout::make (down.getLanes()) == down);
+}
+
+TEST_CASE ("Moving a Layer stops at its Lane's edges", "[layout]")
+{
+    const auto layout = smallWaveformOverSpectrogram();
+
+    CHECK (spanOf (layout.withLayerMoved (1, LayerKind::waveform, 400, 1000), 1, 1, 400) == PixelSpan { 300, 100 });
+    CHECK (spanOf (layout.withLayerMoved (1, LayerKind::waveform, 400, 1000).withLayerMoved (1, LayerKind::waveform, 400, -1000), 1, 1, 400)
+           == PixelSpan { 0, 100 });
+    CHECK (layout.withLayerMoved (1, LayerKind::waveform, 400, -10) == layout);
+    CHECK (layout.withLayerMoved (1, LayerKind::spectrogram, 400, 50) == layout); // at the full height, it cannot move
+
+    const auto atBottom = layout.withLayerMoved (1, LayerKind::waveform, 400, 1000);
+    CHECK (Layout::make (atBottom.getLanes()) == atBottom);
+}
+
+TEST_CASE ("Moving a Layer that is not there, or in a Lane with no height, leaves the Layout unchanged", "[layout]")
+{
+    const auto layout = smallWaveformOverSpectrogram();
+
+    CHECK (layout.withLayerMoved (1, LayerKind::waveformLeft, 400, 50) == layout);
+    CHECK (layout.withLayerMoved (2, LayerKind::waveform, 400, 50) == layout);
+    CHECK (layout.withLayerMoved (1, LayerKind::waveform, 0, 50) == layout);
+}
+
+TEST_CASE ("Resizing a Layer changes its height by the distance dragged, its top fixed", "[layout]")
+{
+    const auto layout = smallWaveformOverSpectrogram(); // the Waveform at rows 0 to 100 of 400
+
+    const auto taller = layout.withLayerResized (1, LayerKind::waveform, 400, 50, 16);
+    CHECK (spanOf (taller, 1, 1, 400) == PixelSpan { 0, 150 });
+    CHECK (spanOf (layout.withLayerMoved (1, LayerKind::waveform, 400, 100).withLayerResized (1, LayerKind::waveform, 400, -30, 16), 1, 1, 400)
+           == PixelSpan { 100, 70 });
+
+    CHECK (taller.getLanes()[0] == layout.getLanes()[0]);
+    CHECK (taller.getLanes()[1].layers[0] == layout.getLanes()[1].layers[0]);
+    CHECK (Layout::make (taller.getLanes()) == taller);
+}
+
+TEST_CASE ("Resizing a Layer stops at the minimum height and at its Lane's bottom edge", "[layout]")
+{
+    const auto layout = smallWaveformOverSpectrogram();
+
+    CHECK (spanOf (layout.withLayerResized (1, LayerKind::waveform, 400, -1000, 16), 1, 1, 400) == PixelSpan { 0, 16 });
+    CHECK (spanOf (layout.withLayerResized (1, LayerKind::waveform, 400, 1000, 16), 1, 1, 400) == PixelSpan { 0, 400 });
+
+    const auto lowered = layout.withLayerMoved (1, LayerKind::waveform, 400, 250); // rows 250 to 350
+    const auto toBottom = lowered.withLayerResized (1, LayerKind::waveform, 400, 1000, 16);
+    CHECK (spanOf (toBottom, 1, 1, 400) == PixelSpan { 250, 150 });
+    CHECK (Layout::make (toBottom.getLanes()) == toBottom);
+}
+
+TEST_CASE ("A Layer already below the minimum height, in a small window, may grow but not shrink", "[layout]")
+{
+    const auto layout = smallWaveformOverSpectrogram(); // the Waveform at rows 0 to 10 of 40
+
+    CHECK (layout.withLayerResized (1, LayerKind::waveform, 40, -5, 16) == layout);
+    CHECK (spanOf (layout.withLayerResized (1, LayerKind::waveform, 40, 4, 16), 1, 1, 40) == PixelSpan { 0, 14 });
+}
+
+TEST_CASE ("Resizing a Layer that is not there, or in a Lane with no height, leaves the Layout unchanged", "[layout]")
+{
+    const auto layout = smallWaveformOverSpectrogram();
+
+    CHECK (layout.withLayerResized (0, LayerKind::spectrogram, 400, 50, 16) == layout);
+    CHECK (layout.withLayerResized (2, LayerKind::waveform, 400, 50, 16) == layout);
+    CHECK (layout.withLayerResized (1, LayerKind::waveform, 0, 50, 16) == layout);
+}
+
+TEST_CASE ("Layers keep their places as shares, so they scale with their Lane", "[layout]")
+{
+    const auto arranged = smallWaveformOverSpectrogram()
+                              .withLayerResized (1, LayerKind::waveform, 400, -40, 16) // rows 0 to 60
+                              .withLayerMoved (1, LayerKind::waveform, 400, 20); // rows 20 to 80
+
+    CHECK (spanOf (arranged, 1, 1, 800) == PixelSpan { 40, 120 });
+    CHECK (spanOf (arranged, 1, 1, 200) == PixelSpan { 10, 30 });
+    CHECK (spanOf (arranged, 1, 0, 200) == PixelSpan { 0, 200 });
+}
+
+TEST_CASE ("Bringing a Layer forward draws it after the next one; sending it backward, before the previous one", "[layout]")
+{
+    const auto layout = layoutOf ({ { 1, { LayerKind::waveform } },
+                                    { 3, { LayerKind::waveformLeft, { LayerKind::spectrogram, 0.5, 0.5 }, LayerKind::waveformRight } } });
+
+    const auto forward = layout.withLayerBroughtForward (1, LayerKind::waveformLeft);
+    CHECK (forward.getLanes()[1].layers
+           == std::vector<LayerLayout> { { LayerKind::spectrogram, 0.5, 0.5 }, LayerKind::waveformLeft, LayerKind::waveformRight });
+    CHECK (forward.getLanes()[0] == layout.getLanes()[0]);
+
+    CHECK (layout.withLayerSentBackward (1, LayerKind::waveformRight).getLanes()[1].getKinds()
+           == std::vector { LayerKind::waveformLeft, LayerKind::waveformRight, LayerKind::spectrogram });
+}
+
+TEST_CASE ("A Spectrogram added on top of a Waveform Lane goes under it when sent backward", "[layout]")
+{
+    const auto added = layoutOf ({ { 1, { LayerKind::waveform } } }).withLayerAdded (0, LayerKind::spectrogram);
+
+    CHECK (added.withLayerSentBackward (0, LayerKind::spectrogram).getLanes()[0].getKinds()
+           == std::vector { LayerKind::spectrogram, LayerKind::waveform });
+}
+
+TEST_CASE ("The top Layer cannot come forward, nor the bottom one go backward", "[layout]")
+{
+    const auto layout = layoutOf ({ { 1, { LayerKind::spectrogram, LayerKind::waveform } } });
+
+    CHECK (layout.withLayerBroughtForward (0, LayerKind::waveform) == layout);
+    CHECK (layout.withLayerSentBackward (0, LayerKind::spectrogram) == layout);
+    CHECK (layout.withLayerBroughtForward (0, LayerKind::waveformLeft) == layout);
+    CHECK (layout.withLayerSentBackward (1, LayerKind::waveform) == layout);
 }

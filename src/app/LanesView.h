@@ -16,10 +16,15 @@ namespace diffuscore
     window too small for every Lane to have the minimum, they all shrink in proportion.
 
     While the Layout is editable, each Lane shows a menu button in its top-right corner opening the Lane menu
-    (ADR-0009: the Layout changes only through such controls): tick or untick its Layers (Waveform L and R only for a stereo Source; never the Lane's last Layer), add a Lane above or below it (of
-    one Layer chosen in a submenu, at half its height), move it up or down, or remove it. Each change is
-    reported through onLayoutChanged at once. A context click (right-click) does nothing, editable or not; any other
-    click that is not on a control (a menu button, or a divider while editable) seeks.
+    (ADR-0009: the Layout changes only through such controls): tick or untick its Layers (Waveform L and R only for a
+    stereo Source; never the Lane's last Layer; a new one on top, at full height), bring one Layer's controls in front
+    of the others' (Show grips of, listing them top first), add a Lane above or below it (of one Layer chosen in a
+    submenu, at half its height), move it up or down, or remove it. Each Layer shows a menu button (Bring forward,
+    Send backward, Remove), a move grip dragging it up or down within its Lane, and a resize grip changing its height
+    down to a minimum (16 pixels), both stopping at the Lane's edges. Menu changes are reported through
+    onLayoutChanged at once; grip drags, as divider drags, once they end. A context click (right-click) does
+    nothing, editable or not; any other click that is not on a control (a menu button, a grip, or a divider while
+    editable) seeks.
 
     Zoom and scroll become available as soon as any Lane can draw (ADR-0007), starting from the whole
     Source; a Lane still being analysed shows its own progress meanwhile. Ctrl/Cmd + wheel and pinch zoom around
@@ -41,16 +46,16 @@ public:
     ~LanesView() override;
 
     /** Builds the Lanes from this Layout, each under a thin divider, if it differs from the current one; when
-        only the heights differ, the Lanes are kept and only laid out again. The Visible Range, Follow and the
-        Playhead stay as they were. A drag of a divider under way is abandoned. */
+        the number of Lanes is the same, the Lanes are kept and told their new Layers. The Visible Range, Follow and
+        the Playhead stay as they were. A drag of a divider or a grip under way is abandoned. */
     void setLayout (const Layout& layout);
 
-    /** Whether the performer may drag the dividers and open the Lane menu, shown by a menu button on each Lane.
+    /** Whether the performer may drag the dividers and use the Lane and Layer controls (menu buttons and grips).
         Switched off, a drag under way ends where it is, reporting the Layout as a finished drag does. */
     void setLayoutEditable (bool shouldBeEditable);
 
-    /** Called with the new Layout when the performer has finished dragging a divider, if the heights changed, and
-        on every change made through the Lane menu. */
+    /** Called with the new Layout when the performer has finished dragging a divider or a grip, if it changed, and
+        on every change made through the Lane and Layer menus. */
     std::function<void (const Layout&)> onLayoutChanged;
 
     /** How the Waveform maps amplitude to height, in every Layer that shows it, including Lanes built later. */
@@ -65,7 +70,7 @@ public:
     void setPlayhead (std::optional<double> secondsInSource);
 
     /** Called on a click with the time in the Source under the mouse, in seconds; never for a context click, nor
-        for a click on a divider while the Layout is editable. */
+        for a click on a divider or a control while the Layout is editable. */
     std::function<void (double secondsInSource)> onSeek;
 
     /** The Visible Range (the whole Source until zoom is available), or none without a Source. */
@@ -118,7 +123,7 @@ private:
 
     /** Applies a change to the shared state, then tells the Lanes and listeners what it changed. */
     void change (const std::function<void (Lanes&)>& changeLanes);
-    /** setLayout(), without ending a drag of a divider: for the drag itself. */
+    /** setLayout(), without ending a drag of a divider or a grip: for the drag itself. */
     void applyLayout (const Layout& newLayout);
     void updateWidths();
     void updateCanZoom();
@@ -128,12 +133,26 @@ private:
     int getLanesHeight() const noexcept;
     /** The divider whose grab area is under this y, while the Layout is editable: the index of the Lane above it. */
     std::optional<size_t> dividerAt (float y) const;
+    /** The index of this Lane, top to bottom, if it is still one of them. */
+    std::optional<size_t> indexOf (const Lane& lane) const;
     /** Opens the Lane menu for the Lane at laneIndex by its menu button, applying and reporting the change chosen. */
     void showLaneMenu (size_t laneIndex, juce::Component& menuButton);
-    /** Ends a drag of a divider under way where it is, reporting the Layout if it changed. */
-    void endDividerDrag();
-    /** Applies and reports a Layout chosen in the Lane menu, unless the Layout has changed since it opened. */
-    void applyLaneMenuChoice (const Layout& layoutAtOpen, const Layout& newLayout);
+    /** Opens the Layer menu for the Layer of this kind in the Lane at laneIndex by its menu button, applying and
+        reporting the change chosen. */
+    void showLayerMenu (size_t laneIndex, LayerKind kind, juce::Component& menuButton);
+    /** Shows a menu of changes to the Layout by this button: item ID n applies choices[n - 1] to the Layout as it
+        was at opening; any other ID, an item that changes no Layout, calls onOtherItem with the ID, if the Layout is
+        unchanged by then. */
+    void showLayoutMenu (juce::PopupMenu menu, juce::Component& button, std::vector<std::function<Layout (const Layout&)>> choices,
+                         std::function<void (int itemId)> onOtherItem = nullptr);
+    /** Starts a drag of this grip on the Layer of this kind in the Lane at laneIndex, ending any other drag. */
+    void startGripDrag (size_t laneIndex, LayerKind kind, Lane::Grip grip);
+    /** Moves or resizes the Layer of the grip dragged, by this distance from where the drag started. */
+    void dragGrip (int distance);
+    /** Ends a drag of a divider or a grip under way where it is, reporting the Layout if it changed. */
+    void endDrag();
+    /** Applies and reports a Layout chosen in a Lane or Layer menu, unless the Layout has changed since it opened. */
+    void applyMenuChoice (const Layout& layoutAtOpen, const Layout& newLayout);
     void notifyLayoutChanged();
 
     /** A drag of a divider under way. */
@@ -144,6 +163,15 @@ private:
         float startY;
     };
 
+    /** A drag of a Layer's grip under way. */
+    struct GripDrag
+    {
+        size_t laneIndex;
+        LayerKind kind;
+        Lane::Grip grip;
+        Layout layoutAtStart; // as for a divider
+    };
+
     SourceAnalyses& analyses;
     Lanes lanes;
     Layout layout = Layout::getDefault();
@@ -151,6 +179,7 @@ private:
     bool layoutEditable = false;
     bool sourceIsStereo = false; // the Lane menu offers Waveform L and R only for a stereo Source
     std::optional<DividerDrag> dividerDrag;
+    std::optional<GripDrag> gripDrag;
     AmplitudeScale amplitudeScale = AmplitudeScale::linear;
     DecibelFloor decibelFloor = DecibelFloor::minus60;
     // What the Lanes and listeners were last told, so they hear only of changes.

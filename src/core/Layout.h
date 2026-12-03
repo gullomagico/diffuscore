@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <optional>
 #include <vector>
 
@@ -23,15 +24,48 @@ enum class LayerKind
     show a single Channel. */
 std::optional<int> getSingleChannel (LayerKind kind, int numChannels);
 
+/** A span of pixel rows, from the top of the area it lies in. */
+struct PixelSpan
+{
+    int top = 0;
+    int height = 0;
+
+    bool operator== (const PixelSpan&) const = default;
+};
+
+/** One Layer of a Lane: its kind, and its place in the Lane as shares of the Lane's height, from 0 at the Lane's top
+    to 1 at its bottom, so it scales with the Lane. It always spans the Lane's full width (ADR-0009). */
+struct LayerLayout
+{
+    /** A Layer of this kind at this place; by default, the Lane's full height. */
+    LayerLayout (LayerKind kindToDraw, double topShare = 0.0, double heightShare = 1.0)
+        : kind (kindToDraw), top (topShare), height (heightShare)
+    {
+    }
+
+    LayerKind kind;
+    double top;
+    double height;
+
+    /** The rows this Layer covers in a Lane of this height in pixels: always inside the Lane, and the same rows
+        for the same place, however it was reached. */
+    PixelSpan getPixelSpan (int laneHeight) const;
+
+    bool operator== (const LayerLayout&) const = default;
+};
+
 /** One Lane of a Layout: its share of the height, relative to the other Lanes', and its Layers in drawing order:
     the first is drawn first, at the bottom, and each next one over it. */
 struct LaneLayout
 {
     int heightShare = 1;
-    std::vector<LayerKind> layers;
+    std::vector<LayerLayout> layers;
 
     /** Whether this Lane draws a Layer of this kind. */
     bool has (LayerKind kind) const;
+
+    /** The kinds of its Layers, in drawing order. */
+    std::vector<LayerKind> getKinds() const;
 
     bool operator== (const LaneLayout&) const = default;
 };
@@ -51,8 +85,8 @@ public:
     static const Layout& getDefault();
 
     /** A Layout of these Lanes, top to bottom, or none if they break a rule of every Layout: at least one Lane;
-        in each Lane, a positive height share and at least one Layer, each kind at most once, with the
-        Spectrogram (opaque), if there, as the bottom Layer. The same kind may appear in several Lanes. */
+        in each Lane, a positive height share and at least one Layer, each kind at most once, in any order, each
+        inside the Lane with a positive height. The same kind may appear in several Lanes. */
     static std::optional<Layout> make (std::vector<LaneLayout> lanesTopToBottom);
 
     /** The Lanes, top to bottom. */
@@ -85,9 +119,8 @@ public:
         when it is the only Lane (a Layout always has one), or if there is no Lane at laneIndex. */
     Layout withLaneRemoved (size_t laneIndex) const;
 
-    /** This Layout with a Layer of this kind added to the Lane at laneIndex: a Waveform Layer on top of the Lane's
-        Layers, the Spectrogram at the bottom (it is opaque). Unchanged if the Lane already has it, or if there is
-        no Lane at laneIndex. */
+    /** This Layout with a Layer of this kind added to the Lane at laneIndex, at the Lane's full height, drawn on top
+        of the Lane's Layers. Unchanged if the Lane already has it, or if there is no Lane at laneIndex. */
     Layout withLayerAdded (size_t laneIndex, LayerKind kind) const;
 
     /** This Layout without the Layer of this kind in the Lane at laneIndex, its other Layers keeping their order.
@@ -95,10 +128,33 @@ public:
         there is no Lane at laneIndex. */
     Layout withLayerRemoved (size_t laneIndex, LayerKind kind) const;
 
+    /** This Layout after moving the Layer of this kind in the Lane at laneIndex by this distance in pixels, down
+        when positive, in a Lane this many pixels high; its height stays, and it stops at the Lane's edges.
+        Unchanged if there is no such Layer, or the Lane has no height. */
+    Layout withLayerMoved (size_t laneIndex, LayerKind kind, int laneHeight, int distance) const;
+
+    /** This Layout after resizing the Layer of this kind in the Lane at laneIndex by this distance in pixels, taller
+        when positive, in a Lane this many pixels high; its top stays, and it stops where it would be shorter than
+        minimumHeight or reach past the Lane's bottom. A Layer already shorter than minimumHeight (in a small
+        window) may grow but not shrink. Unchanged if there is no such Layer, or the Lane has no height. */
+    Layout withLayerResized (size_t laneIndex, LayerKind kind, int laneHeight, int distance, int minimumHeight) const;
+
+    /** This Layout with the Layer of this kind in the Lane at laneIndex drawn one step later, over the Layer that
+        was drawn after it, each keeping its place. Unchanged for the top Layer, or if there is no such Layer. */
+    Layout withLayerBroughtForward (size_t laneIndex, LayerKind kind) const;
+
+    /** This Layout with the Layer of this kind in the Lane at laneIndex drawn one step earlier, under the Layer that
+        was drawn before it, each keeping its place. Unchanged for the bottom Layer, or if there is no such Layer. */
+    Layout withLayerSentBackward (size_t laneIndex, LayerKind kind) const;
+
     bool operator== (const Layout&) const = default;
 
 private:
     explicit Layout (std::vector<LaneLayout> lanesTopToBottom);
+
+    /** This Layout after this change to the Layer of this kind in the Lane at laneIndex, or unchanged if there is
+        no such Layer. The change must leave the Layer valid. */
+    Layout withLayerChanged (size_t laneIndex, LayerKind kind, const std::function<void (LayerLayout&)>& change) const;
 
     std::vector<LaneLayout> lanes;
 };

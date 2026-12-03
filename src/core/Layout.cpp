@@ -1,7 +1,9 @@
 #include "Layout.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
+#include <functional>
 #include <limits>
 #include <numeric>
 
@@ -9,18 +11,34 @@ namespace diffuscore
 {
 namespace
 {
+// How far past the Lane's bottom a Layer may reach by rounding alone, in shares of the Lane's height.
+constexpr double shareTolerance = 1e-9;
+
+bool isInsideItsLane (const LayerLayout& layer)
+{
+    // Written so that NaN fails every test.
+    return layer.top >= 0.0 && layer.height > 0.0 && layer.top + layer.height <= 1.0 + shareTolerance;
+}
+
+/** The Layer of this kind among these, or their end. */
+template <typename Layers>
+auto findLayer (Layers& layers, LayerKind kind)
+{
+    return std::find_if (layers.begin(), layers.end(), [kind] (const auto& layer) { return layer.kind == kind; });
+}
+
 bool isValid (const LaneLayout& lane)
 {
     if (lane.heightShare <= 0 || lane.layers.empty())
         return false;
 
-    for (auto it = lane.layers.begin(); it != lane.layers.end(); ++it)
-        if (std::find (std::next (it), lane.layers.end(), *it) != lane.layers.end())
+    const auto kinds = lane.getKinds();
+
+    for (auto it = kinds.begin(); it != kinds.end(); ++it)
+        if (std::find (std::next (it), kinds.end(), *it) != kinds.end())
             return false;
 
-    // Opaque, so it would hide any Layer drawn before it.
-    const auto spectrogram = std::find (lane.layers.begin(), lane.layers.end(), LayerKind::spectrogram);
-    return spectrogram == lane.layers.end() || spectrogram == lane.layers.begin();
+    return std::all_of (lane.layers.begin(), lane.layers.end(), isInsideItsLane);
 }
 
 /** The same Lanes with their shares divided by their greatest common divisor: the same heights, in smaller
@@ -47,7 +65,27 @@ Layout::Layout (std::vector<LaneLayout> lanesTopToBottom)
 
 bool LaneLayout::has (LayerKind kind) const
 {
-    return std::find (layers.begin(), layers.end(), kind) != layers.end();
+    return findLayer (layers, kind) != layers.end();
+}
+
+std::vector<LayerKind> LaneLayout::getKinds() const
+{
+    std::vector<LayerKind> kinds;
+
+    for (const auto& layer : layers)
+        kinds.push_back (layer.kind);
+
+    return kinds;
+}
+
+PixelSpan LayerLayout::getPixelSpan (int laneHeight) const
+{
+    // Each edge rounded on its own, so the rows depend only on the place; clamped, as a valid place may reach past
+    // the bottom by rounding alone.
+    const auto rows = std::max (0, laneHeight);
+    const auto rowAt = [rows] (double share) { return std::clamp ((int) std::lround (share * rows), 0, rows); };
+    const auto topRow = rowAt (top);
+    return { topRow, std::max (0, rowAt (top + height) - topRow) };
 }
 
 std::optional<int> getSingleChannel (LayerKind kind, int numChannels)
@@ -184,20 +222,84 @@ Layout Layout::withLayerAdded (size_t laneIndex, LayerKind kind) const
         return *this;
 
     auto added = lanes;
-    auto& layers = added[laneIndex].layers;
-    layers.insert (kind == LayerKind::spectrogram ? layers.begin() : layers.end(), kind);
+    added[laneIndex].layers.push_back (LayerLayout { kind }); // full height, on top (ADR-0009)
     return Layout { std::move (added) };
 }
 
 Layout Layout::withLayerRemoved (size_t laneIndex, LayerKind kind) const
 {
     // Never empty, so every Lane has something to draw.
-    if (laneIndex >= lanes.size() || lanes[laneIndex].layers.size() <= 1)
+    if (laneIndex >= lanes.size() || lanes[laneIndex].layers.size() <= 1 || ! lanes[laneIndex].has (kind))
         return *this;
 
     auto removed = lanes;
     auto& layers = removed[laneIndex].layers;
-    layers.erase (std::remove (layers.begin(), layers.end(), kind), layers.end());
+    layers.erase (findLayer (layers, kind));
     return Layout { std::move (removed) };
+}
+Layout Layout::withLayerChanged (size_t laneIndex, LayerKind kind, const std::function<void (LayerLayout&)>& change) const
+{
+    if (laneIndex >= lanes.size() || ! lanes[laneIndex].has (kind))
+        return *this;
+
+    auto changed = lanes;
+    auto& layers = changed[laneIndex].layers;
+    change (*findLayer (layers, kind));
+    return Layout { std::move (changed) };
+}
+
+Layout Layout::withLayerMoved (size_t laneIndex, LayerKind kind, int laneHeight, int distance) const
+{
+    if (laneHeight <= 0)
+        return *this;
+
+    return withLayerChanged (laneIndex, kind, [&] (LayerLayout& layer)
+                             { layer.top = std::clamp (layer.top + (double) distance / laneHeight, 0.0, std::max (0.0, 1.0 - layer.height)); });
+}
+
+Layout Layout::withLayerResized (size_t laneIndex, LayerKind kind, int laneHeight, int distance, int minimumHeight) const
+{
+    if (laneHeight <= 0)
+        return *this;
+
+    return withLayerChanged (laneIndex, kind, [&] (LayerLayout& layer)
+                             {
+                                 const auto highest = 1.0 - layer.top;
+                                 const auto lowest = std::min ({ layer.height, (double) minimumHeight / laneHeight, highest });
+                                 layer.height = std::clamp (layer.height + (double) distance / laneHeight, lowest, highest);
+                             });
+}
+
+Layout Layout::withLayerBroughtForward (size_t laneIndex, LayerKind kind) const
+{
+    if (laneIndex >= lanes.size())
+        return *this;
+
+    const auto& layers = lanes[laneIndex].layers;
+    const auto found = findLayer (layers, kind);
+
+    if (found == layers.end() || std::next (found) == layers.end())
+        return *this;
+
+    auto changed = lanes;
+    auto& changedLayers = changed[laneIndex].layers;
+    const auto index = std::distance (layers.begin(), found);
+    std::swap (changedLayers[(size_t) index], changedLayers[(size_t) index + 1]);
+    return Layout { std::move (changed) };
+}
+
+Layout Layout::withLayerSentBackward (size_t laneIndex, LayerKind kind) const
+{
+    if (laneIndex >= lanes.size())
+        return *this;
+
+    // Sending it backward is bringing the one under it forward.
+    const auto& layers = lanes[laneIndex].layers;
+    const auto found = findLayer (layers, kind);
+
+    if (found == layers.end() || found == layers.begin())
+        return *this;
+
+    return withLayerBroughtForward (laneIndex, std::prev (found)->kind);
 }
 } // namespace diffuscore

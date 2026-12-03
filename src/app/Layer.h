@@ -26,9 +26,6 @@ public:
     /** Shown on the progress bar while that analysis runs. */
     virtual juce::String describeProgress() const = 0;
 
-    /** Fills the area behind everything, when this is the bottom Layer of its Lane; also while not ready. */
-    virtual void paintBackground (juce::Graphics& g, juce::Rectangle<int> area) const;
-
     /** Draws this Layer over the Visible Range into the area; only once isReady(). */
     virtual void paint (juce::Graphics& g, juce::Rectangle<int> area, const SourceAnalyses& analyses, const VisibleRange& range) = 0;
 
@@ -41,4 +38,7 @@ public:
 
 /** A Layer of this kind. */
 std::unique_ptr<Layer> makeLayer (LayerKind kind);
+
+/** The name of a Layer of this kind, as menus show it: "Waveform", "Waveform L", "Waveform R" or "Spectrogram". */
+juce::String describeLayer (LayerKind kind);
 } // namespace diffuscore
