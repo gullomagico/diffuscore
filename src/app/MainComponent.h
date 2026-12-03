@@ -38,6 +38,7 @@ public:
         zoomOut,
         zoomOutToWholeSource,
         toggleFollow,
+        toggleLayoutEditing,
         openPreferences
     };
 
@@ -87,8 +88,10 @@ private:
     void showPreferences();
     void applyPreferences();
     void savePreferences();
-    /** The one place that decides whether the performer may change the Layout. */
+    /** The one place that decides whether the performer may change the Layout: under Layout editing. */
     bool isLayoutEditable() const noexcept;
+    /** Switches Layout editing on or off, updating the Lanes, the button and the menu tick. */
+    void setLayoutEditing (bool shouldEdit);
     void layoutChanged (const Layout& layout);
     void switchDeviceToSourceRate();
     void updatePlayability();
@@ -123,10 +126,12 @@ private:
     juce::TextButton playPauseButton { "Play" };
     juce::TextButton stopButton { "Stop" };
     juce::TextButton followButton { "Follow" }; // lit while Follow is on
+    juce::TextButton layoutEditingButton { "Layout" }; // lit under Layout editing
     juce::TextButton openButton { "Open..." };  // only in the empty view, before a Source is loaded
     juce::String elapsedAndTotal;
     bool isDraggingFileOver = false;
     bool isConfirmingReplace = false;
+    bool layoutEditing = false; // off at every launch: not a Preference
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MainComponent)
 };

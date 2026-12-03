@@ -75,6 +75,15 @@ void LanesView::applyLayout (const Layout& newLayout)
         auto& lane = *laneList.emplace_back (std::make_unique<Lane> (analyses, laneLayout));
         lane.setAmplitudeScale (amplitudeScale, decibelFloor);
         lane.setVisibleRange (lanes.getVisibleRange());
+        lane.setMenuButtonVisible (layoutEditable);
+        lane.onMenuButtonClicked = [this, lanePtr = &lane] (juce::Component& button)
+        {
+            // Looked up at the click, as Lanes may have been rebuilt or moved since this one was.
+            const auto found = std::find_if (laneList.begin(), laneList.end(), [lanePtr] (const auto& l) { return l.get() == lanePtr; });
+
+            if (layoutEditable && found != laneList.end())
+                showLaneMenu ((size_t) std::distance (laneList.begin(), found), button);
+        };
         addAndMakeVisible (lane);
     }
 
@@ -86,9 +95,25 @@ void LanesView::setLayoutEditable (bool shouldBeEditable)
     layoutEditable = shouldBeEditable;
 
     if (! layoutEditable)
-        dividerDrag.reset();
+        endDividerDrag();
+
+    for (auto& lane : laneList)
+        lane->setMenuButtonVisible (layoutEditable);
 
     setMouseCursor (juce::MouseCursor::NormalCursor);
+}
+
+void LanesView::endDividerDrag()
+{
+    if (! dividerDrag.has_value())
+        return;
+
+    const auto changed = layout != dividerDrag->layoutAtStart;
+    dividerDrag.reset();
+
+    // Once per drag, not on every mouse move.
+    if (changed)
+        notifyLayoutChanged();
 }
 
 void LanesView::setAmplitudeScale (AmplitudeScale scale, DecibelFloor floor)
@@ -245,16 +270,7 @@ std::optional<size_t> LanesView::dividerAt (float y) const
     return std::nullopt;
 }
 
-std::optional<size_t> LanesView::laneAt (float y) const
-{
-    for (size_t i = 0; i < laneList.size(); ++i)
-        if (y >= (float) laneList[i]->getY() && y < (float) laneList[i]->getBottom())
-            return i;
-
-    return std::nullopt;
-}
-
-void LanesView::showLaneMenu (size_t laneIndex)
+void LanesView::showLaneMenu (size_t laneIndex, juce::Component& menuButton)
 {
     const auto& lane = layout.getLanes()[laneIndex];
     const auto isOffered = [this] (LayerKind kind) { return sourceIsStereo || ! getSingleChannel (kind, 2).has_value(); };
@@ -306,7 +322,7 @@ void LanesView::showLaneMenu (size_t laneIndex)
     menu.addSeparator();
     menu.addItem (addChoice ([=] (const Layout& l) { return l.withLaneRemoved (laneIndex); }), "Remove Lane", numLanes > 1);
 
-    menu.showMenuAsync (juce::PopupMenu::Options(), [safeThis = juce::Component::SafePointer (this), choices, layoutAtOpen = layout] (int result)
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&menuButton), [safeThis = juce::Component::SafePointer (this), choices, layoutAtOpen = layout] (int result)
                         {
                             if (result > 0 && safeThis != nullptr)
                                 safeThis->applyLaneMenuChoice (layoutAtOpen, choices[(size_t) result - 1] (layoutAtOpen));
@@ -338,12 +354,7 @@ void LanesView::mouseMove (const juce::MouseEvent& event)
 void LanesView::mouseDown (const juce::MouseEvent& event)
 {
     if (event.mods.isPopupMenu())
-    {
-        if (const auto lane = layoutEditable ? laneAt (event.position.y) : std::nullopt)
-            showLaneMenu (*lane);
-
-        return; // never seeks
-    }
+        return; // a context click does nothing: the Lane menu opens only from its menu button (ADR-0009)
 
     if (const auto divider = dividerAt (event.position.y))
     {
@@ -372,13 +383,8 @@ void LanesView::mouseUp (const juce::MouseEvent& event)
     if (! dividerDrag.has_value())
         return;
 
-    const auto changed = layout != dividerDrag->layoutAtStart;
-    dividerDrag.reset();
+    endDividerDrag();
     mouseMove (event); // the mouse may have left the divider's grab area, held back by the minimum height
-
-    // Once per drag, not on every mouse move.
-    if (changed)
-        notifyLayoutChanged();
 }
 
 void LanesView::mouseWheelMove (const juce::MouseEvent& event, const juce::MouseWheelDetails& wheel)

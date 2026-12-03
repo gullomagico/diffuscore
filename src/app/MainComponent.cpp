@@ -117,7 +117,7 @@ MainComponent::MainComponent (juce::ApplicationCommandManager& commandManager)
     analyses.addListener (*this);
     overview.onMoveVisibleRange = [this] (double startSeconds) { lanesView.moveVisibleRangeTo (startSeconds); };
 
-    for (auto* button : { &playPauseButton, &stopButton, &followButton })
+    for (auto* button : { &playPauseButton, &stopButton, &followButton, &layoutEditingButton })
     {
         button->setWantsKeyboardFocus (false); // Space is the Play/Pause key, not a button click
         addAndMakeVisible (button);
@@ -130,6 +130,7 @@ MainComponent::MainComponent (juce::ApplicationCommandManager& commandManager)
     playPauseButton.setCommandToTrigger (&commands, playPause, true);
     stopButton.setCommandToTrigger (&commands, stopPlayback, true);
     followButton.setCommandToTrigger (&commands, toggleFollow, true);
+    layoutEditingButton.setCommandToTrigger (&commands, toggleLayoutEditing, true);
 
     settings.setStorageParameters (settingsFileOptions());
     preferences = readPreferences (*settings.getUserSettings());
@@ -223,8 +224,16 @@ void MainComponent::applyPreferences()
 
 bool MainComponent::isLayoutEditable() const noexcept
 {
-    // Editor mode is the only mode so far; Performance mode will lock the Layout (ADR-0008).
-    return true;
+    // Under the Layout editing toggle of Editor mode, the only mode so far; Performance mode will lock the Layout
+    // whatever the toggle says (ADR-0008).
+    return layoutEditing;
+}
+
+void MainComponent::setLayoutEditing (bool shouldEdit)
+{
+    layoutEditing = shouldEdit;
+    lanesView.setLayoutEditable (isLayoutEditable());
+    commands.commandStatusChanged(); // updates the button and the menu tick
 }
 
 void MainComponent::layoutChanged (const Layout& layout)
@@ -404,7 +413,7 @@ void MainComponent::paint (juce::Graphics& g)
     g.setColour (lf.findColour (juce::ResizableWindow::backgroundColourId).brighter (0.1f));
     g.fillRect (bottomBar);
 
-    auto textArea = bottomBar.withLeft (followButton.getRight() + 4); // right of the transport buttons
+    auto textArea = bottomBar.withLeft (layoutEditingButton.getRight() + 4); // right of the buttons
     const auto timeArea = textArea.removeFromLeft (elapsedTimeWidth);
 
     auto info = source->fileName
@@ -425,7 +434,7 @@ void MainComponent::updateEmptyView()
 {
     const auto isEmpty = source == nullptr;
 
-    const std::initializer_list<juce::Component*> sourceViews { &overview, &timeRuler, &lanesView, &playPauseButton, &stopButton, &followButton };
+    const std::initializer_list<juce::Component*> sourceViews { &overview, &timeRuler, &lanesView, &playPauseButton, &stopButton, &followButton, &layoutEditingButton };
 
     for (auto* view : sourceViews)
         view->setVisible (! isEmpty);
@@ -479,6 +488,7 @@ void MainComponent::resized()
     playPauseButton.setBounds (bottomBar.removeFromLeft (transportButtonWidth));
     stopButton.setBounds (bottomBar.removeFromLeft (transportButtonWidth).withTrimmedLeft (4));
     followButton.setBounds (bottomBar.removeFromLeft (transportButtonWidth).withTrimmedLeft (4));
+    layoutEditingButton.setBounds (bottomBar.removeFromLeft (transportButtonWidth).withTrimmedLeft (4));
 }
 
 juce::ApplicationCommandTarget* MainComponent::getNextCommandTarget()
@@ -488,7 +498,7 @@ juce::ApplicationCommandTarget* MainComponent::getNextCommandTarget()
 
 void MainComponent::getAllCommands (juce::Array<juce::CommandID>& ids)
 {
-    ids.addArray ({ openFile, audioSettings, openPreferences, playPause, stopPlayback, zoomIn, zoomOut, zoomOutToWholeSource, toggleFollow });
+    ids.addArray ({ openFile, audioSettings, openPreferences, playPause, stopPlayback, zoomIn, zoomOut, zoomOutToWholeSource, toggleFollow, toggleLayoutEditing });
 }
 
 void MainComponent::getCommandInfo (juce::CommandID commandID, juce::ApplicationCommandInfo& result)
@@ -549,6 +559,13 @@ void MainComponent::getCommandInfo (juce::CommandID commandID, juce::Application
         result.setTicked (lanesView.isFollowing());
         result.setActive (source != nullptr);
     }
+    else if (commandID == toggleLayoutEditing)
+    {
+        result.setInfo ("Layout Editing", "Shows the controls to rearrange the Lanes on the Sheet", "View", 0);
+        result.addDefaultKeypress ('l', juce::ModifierKeys::noModifiers);
+        result.setTicked (layoutEditing);
+        result.setActive (source != nullptr); // the Lanes, and the button, show only with a Source
+    }
 }
 
 bool MainComponent::perform (const InvocationInfo& info)
@@ -584,6 +601,9 @@ bool MainComponent::perform (const InvocationInfo& info)
             return true;
         case toggleFollow:
             lanesView.setFollowing (! lanesView.isFollowing());
+            return true;
+        case toggleLayoutEditing:
+            setLayoutEditing (! layoutEditing);
             return true;
         default:
             return false;

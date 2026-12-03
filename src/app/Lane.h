@@ -9,7 +9,7 @@ namespace diffuscore
     drawn partly transparent, so it shows through them.
     A Lane only draws; the LanesView owns the Visible Range, Follow and the Playhead (ADR-0007), handles zoom,
     scroll and clicks over every Lane, and draws the Playhead across all of them. So a Lane never receives mouse
-    events itself.
+    events itself; only its controls do (the menu button, under Layout editing).
 
     It can draw once every one of its Layers is ready; until then, it shows the progress of the slowest. */
 class Lane final : public juce::Component
@@ -33,6 +33,12 @@ public:
     /** To be called on SourceAnalyses::Listener::analysisProgressChanged(). */
     void analysisProgressChanged();
 
+    /** Shows or hides the menu button in the top-right corner, for Layout editing. */
+    void setMenuButtonVisible (bool shouldBeVisible);
+
+    /** Called when the menu button is clicked, with the button to show the menu by. */
+    std::function<void (juce::Component& button)> onMenuButtonClicked;
+
     void paint (juce::Graphics& g) override;
     void resized() override;
 
@@ -47,6 +53,7 @@ private:
     std::optional<VisibleRange> visibleRange;
     double progress = 0.0;
     juce::ProgressBar progressBar { progress };
+    std::unique_ptr<juce::Button> menuButton;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Lane)
 };

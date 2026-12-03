@@ -9,6 +9,32 @@ namespace
 // How opaque a Waveform Layer is when drawn over the Spectrogram, so the Spectrogram shows through it. Fixed for
 // now: no Preference until a visual review, along with the colours.
 constexpr float waveformOpacityOverSpectrogram = 0.65f;
+constexpr int menuButtonSize = 20;
+constexpr int menuButtonMargin = 4; // from the Lane's top and right edges
+
+/** The Lane menu button: three short lines on a dark rounded square, readable over any Layer. */
+class LaneMenuButton final : public juce::Button
+{
+public:
+    LaneMenuButton() : juce::Button ("Lane menu")
+    {
+        setTooltip ("Lane menu");
+        setWantsKeyboardFocus (false); // the keys stay with the main window's commands
+    }
+
+    void paintButton (juce::Graphics& g, bool isHighlighted, bool isDown) override
+    {
+        const auto area = getLocalBounds().toFloat().reduced (0.5f);
+        g.setColour (juce::Colours::black.withAlpha (isDown ? 0.8f : (isHighlighted ? 0.7f : 0.55f)));
+        g.fillRoundedRectangle (area, 3.0f);
+
+        g.setColour (juce::Colours::white.withAlpha (isHighlighted || isDown ? 1.0f : 0.85f));
+        const auto lines = area.reduced (area.getWidth() * 0.25f, area.getHeight() * 0.3f);
+
+        for (int i = 0; i < 3; ++i)
+            g.fillRect (lines.getX(), lines.getY() + lines.getHeight() * (float) i / 2.0f - 0.75f, lines.getWidth(), 1.5f);
+    }
+};
 } // namespace
 
 Lane::Lane (const SourceAnalyses& analysesToDraw, const LaneLayout& layout)
@@ -22,9 +48,19 @@ Lane::Lane (const SourceAnalyses& analysesToDraw, const LaneLayout& layout)
     // The Spectrogram is always the bottom Layer, so every other Layer is drawn over it.
     layersOverSpectrogram = layout.has (LayerKind::spectrogram);
 
-    // The LanesView handles the mouse over every Lane; a Lane's own children (the progress bar) still catch clicks.
+    // The LanesView handles the mouse over every Lane; only the Lane's controls catch clicks, so a click on the
+    // progress bar still seeks.
     setInterceptsMouseClicks (false, true);
+    progressBar.setInterceptsMouseClicks (false, false);
     addChildComponent (progressBar);
+
+    menuButton = std::make_unique<LaneMenuButton>();
+    menuButton->onClick = [this]
+    {
+        if (onMenuButtonClicked != nullptr)
+            onMenuButtonClicked (*menuButton);
+    };
+    addChildComponent (*menuButton);
     updateProgress();
 }
 
@@ -68,6 +104,11 @@ void Lane::analysisResultsChanged()
 void Lane::analysisProgressChanged()
 {
     updateProgress();
+}
+
+void Lane::setMenuButtonVisible (bool shouldBeVisible)
+{
+    menuButton->setVisible (shouldBeVisible);
 }
 
 void Lane::setVisibleRange (const std::optional<VisibleRange>& range)
@@ -116,5 +157,6 @@ void Lane::paint (juce::Graphics& g)
 void Lane::resized()
 {
     progressBar.setBounds (getLocalBounds().withSizeKeepingCentre (juce::jmin (400, getWidth() - 40), juce::jmin (24, getHeight() - 4)));
+    menuButton->setBounds (getWidth() - menuButtonMargin - menuButtonSize, menuButtonMargin, menuButtonSize, menuButtonSize);
 }
 } // namespace diffuscore

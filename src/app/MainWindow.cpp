@@ -70,6 +70,7 @@ juce::PopupMenu MainWindow::getMenuForIndex (int topLevelMenuIndex, const juce::
         menu.addCommandItem (&commandManager, MainComponent::zoomOutToWholeSource);
         menu.addSeparator();
         menu.addCommandItem (&commandManager, MainComponent::toggleFollow);
+        menu.addCommandItem (&commandManager, MainComponent::toggleLayoutEditing);
     }
 
     return menu;
