@@ -101,7 +101,7 @@ A style of Follow in which the Playhead stays at a fixed position across the wid
 _Avoid_: Smooth scroll, auto-scroll, chase
 
 **Overview**:
-The whole Source in miniature, with the Visible Range marked on it.
+The whole Source in miniature, with the Visible Range marked on it. Drawn from the Spectrogram (the default) or the Waveform, as the performer chooses: one Preference shared by both modes, so the Score looks the same in rehearsal and in concert. Drawn from the Waveform, it follows the Amplitude scale like any Waveform. Blank until the analysis it is drawn from is ready.
 _Avoid_: Minimap, navigator
 
 **Playhead**:
