@@ -54,6 +54,16 @@ TEST_CASE ("Preferences that are not valid in the settings are replaced by a val
         CHECK (readPreferences (settings).amplitudeScale == AmplitudeScale::linear);
     }
 
+    SECTION ("An unknown Frequency scale: Mel")
+    {
+        for (const auto* stored : { "logarithmic", "Linear", "linear ", "" })
+        {
+            settings.setValue ("frequencyScale", stored);
+            CAPTURE (stored);
+            CHECK (readPreferences (settings).frequencyScale == FrequencyScale::mel);
+        }
+    }
+
     SECTION ("An unknown analysis to draw the Overview from: the Spectrogram")
     {
         for (const auto* stored : { "sonogram", "Waveform", " waveform", "" })
@@ -276,5 +286,30 @@ TEST_CASE ("The Overview drawn from the Waveform survives being saved and read b
     CHECK (readBack.editor.style == FollowStyle::continuousScrolling);
     CHECK (readBack.amplitudeScale == AmplitudeScale::decibel);
     CHECK (readBack.decibelFloor == DecibelFloor::minus72);
+    CHECK (readBack.layout == Layout::getDefault());
+}
+
+TEST_CASE ("A fresh install's Spectrogram has the Mel Frequency scale", "[preferences]")
+{
+    const juce::PropertySet empty;
+    CHECK (readPreferences (empty).frequencyScale == FrequencyScale::mel);
+}
+
+TEST_CASE ("The Linear Frequency scale survives being saved and read back, leaving the other Preferences as they were", "[preferences]")
+{
+    Preferences chosen;
+    chosen.amplitudeScale = AmplitudeScale::decibel;
+    chosen.decibelFloor = DecibelFloor::minus72;
+    chosen.overviewDrawnFrom = OverviewDrawnFrom::waveform;
+    chosen.frequencyScale = FrequencyScale::linear;
+
+    juce::PropertySet settings;
+    writePreferences (chosen, settings);
+    const auto readBack = readPreferences (settings);
+
+    CHECK (readBack.frequencyScale == FrequencyScale::linear);
+    CHECK (readBack.amplitudeScale == AmplitudeScale::decibel);
+    CHECK (readBack.decibelFloor == DecibelFloor::minus72);
+    CHECK (readBack.overviewDrawnFrom == OverviewDrawnFrom::waveform);
     CHECK (readBack.layout == Layout::getDefault());
 }

@@ -33,6 +33,9 @@ const juce::String decibelValue = "decibel";
 
 const juce::String decibelFloorKey = "decibelFloor"; // in dBFS, e.g. -60
 
+const juce::String frequencyScaleKey = "frequencyScale";
+const juce::String melValue = "mel"; // or linearValue
+
 const juce::String overviewDrawnFromKey = "overviewDrawnFrom";
 const juce::String spectrogramValue = "spectrogram";
 const juce::String waveformValue = "waveform";
@@ -51,6 +54,11 @@ DecibelFloor readDecibelFloor (const juce::PropertySet& settings)
             return floor;
 
     return Preferences {}.decibelFloor;
+}
+
+FrequencyScale readFrequencyScale (const juce::PropertySet& settings)
+{
+    return settings.getValue (frequencyScaleKey) == linearValue ? FrequencyScale::linear : FrequencyScale::mel;
 }
 
 OverviewDrawnFrom readOverviewDrawnFrom (const juce::PropertySet& settings)
@@ -279,6 +287,7 @@ Preferences readPreferences (const juce::PropertySet& settings)
     preferences.editor = readFollow (settings, editorKeys);
     preferences.amplitudeScale = readAmplitudeScale (settings);
     preferences.decibelFloor = readDecibelFloor (settings);
+    preferences.frequencyScale = readFrequencyScale (settings);
     preferences.overviewDrawnFrom = readOverviewDrawnFrom (settings);
     preferences.layout = readLayout (settings);
     return preferences;
@@ -289,6 +298,7 @@ void writePreferences (const Preferences& preferences, juce::PropertySet& settin
     writeFollow (preferences.editor, settings, editorKeys);
     settings.setValue (amplitudeScaleKey, preferences.amplitudeScale == AmplitudeScale::decibel ? decibelValue : linearValue);
     settings.setValue (decibelFloorKey, static_cast<int> (preferences.decibelFloor));
+    settings.setValue (frequencyScaleKey, preferences.frequencyScale == FrequencyScale::linear ? linearValue : melValue);
     settings.setValue (overviewDrawnFromKey, preferences.overviewDrawnFrom == OverviewDrawnFrom::waveform ? waveformValue : spectrogramValue);
     settings.setValue (layoutKey, toText (preferences.layout));
 }

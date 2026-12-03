@@ -31,8 +31,13 @@ public:
     /** The Visible Range to draw, or none without a Source. */
     void setVisibleRange (const std::optional<VisibleRange>& range);
 
-    /** How the Waveform maps amplitude to height, in any Layer that shows it; redraws at once if it changed. */
+    /** How the Waveform maps amplitude to height, in any Layer that shows it, including Layers added later; redraws at
+        once if it changed. */
     void setAmplitudeScale (AmplitudeScale scale, DecibelFloor floor);
+
+    /** How the Spectrogram maps frequency to height, in any Layer that shows it, including Layers added later; redraws
+        at once if it changed. */
+    void setFrequencyScale (FrequencyScale scale);
 
     /** Whether it draws any Layer. */
     bool hasLayers() const;
@@ -112,6 +117,9 @@ private:
     std::optional<LayerKind> gripsInFront; // none for the top Layer
     bool controlsVisible = false;
     std::optional<VisibleRange> visibleRange;
+    AmplitudeScale amplitudeScale = AmplitudeScale::linear; // for Layers added later
+    DecibelFloor decibelFloor = DecibelFloor::minus60;
+    FrequencyScale frequencyScale = FrequencyScale::mel;
     double progress = 0.0;
     juce::ProgressBar progressBar { progress };
     std::unique_ptr<juce::Button> menuButton;

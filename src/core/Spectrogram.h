@@ -1,5 +1,6 @@
 #pragma once
 
+#include "FrequencyScale.h"
 #include "Source.h"
 
 #include <functional>
@@ -8,7 +9,7 @@
 
 namespace diffuscore
 {
-/** The fixed analysis and display parameters of a Spectrogram (v0.1.0 has no settings). */
+/** The fixed analysis parameters of a Spectrogram. */
 namespace spectrogram
 {
 constexpr int fftOrder = 12;
@@ -44,4 +45,18 @@ std::optional<Spectrogram> analyseSpectrogram (const Source& source, const Spect
 /** The row, from 0 (lowestFrequency) to numRows - 1 (highestFrequency), whose band contains this frequency.
     Frequencies outside the axis are clamped to the first or last row. */
 int spectrogramRowForFrequency (double frequency);
+
+/** The rows [first, end) one pixel row of an image shows. */
+struct SpectrogramPixelRows
+{
+    int first = 0;
+    int end = 1;
+
+    bool operator== (const SpectrogramPixelRows&) const = default;
+};
+
+/** For an image this many pixels high, the rows each pixel row shows with this Frequency scale, from the bottom pixel
+    row up: together they cover every row, from 0 to numRows - 1, in order. A pixel row narrower than one row shows
+    that row alone, so neighbouring pixel rows may repeat it. */
+std::vector<SpectrogramPixelRows> spectrogramRowsForPixels (int height, FrequencyScale scale);
 } // namespace diffuscore

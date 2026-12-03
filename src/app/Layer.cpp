@@ -130,13 +130,24 @@ public:
     {
         if (const auto* spectrogram = analyses.getSpectrogram())
             g.drawImage (image.get (g, area, range, [&] (int width, int height)
-                                    { return renderSpectrogramImage (*spectrogram, range, width, height); }),
+                                    { return renderSpectrogramImage (*spectrogram, range, width, height, frequencyScale); }),
                          area.toFloat());
+    }
+
+    bool setFrequencyScale (FrequencyScale scale) override
+    {
+        if (scale == frequencyScale)
+            return false;
+
+        frequencyScale = scale;
+        image.forget(); // drawn with the old scale
+        return true;
     }
 
     void forgetDrawing() override { image.forget(); }
 
 private:
+    FrequencyScale frequencyScale = FrequencyScale::mel;
     CachedImage image;
 };
 } // namespace

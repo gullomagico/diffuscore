@@ -27,6 +27,73 @@ TEST_CASE ("The frequency axis is mel-spaced", "[spectrogram]")
 
 namespace
 {
+/** The pixel row, from the bottom, that shows this frequency's row: the lowest, if several repeat it. */
+int pixelForFrequency (const std::vector<SpectrogramPixelRows>& pixels, double frequency)
+{
+    const auto row = spectrogramRowForFrequency (frequency);
+
+    for (size_t pixel = 0; pixel < pixels.size(); ++pixel)
+        if (row >= pixels[pixel].first && row < pixels[pixel].end)
+            return (int) pixel;
+
+    return -1;
+}
+} // namespace
+
+TEST_CASE ("Whatever the Frequency scale and height, the pixel rows show every row, bottom to top", "[spectrogram]")
+{
+    for (const auto scale : { FrequencyScale::mel, FrequencyScale::linear })
+        for (const auto height : { 1, 37, 300, 512, 1000, 3000 })
+        {
+            CAPTURE (scale == FrequencyScale::mel ? "mel" : "linear", height);
+            const auto pixels = spectrogramRowsForPixels (height, scale);
+            REQUIRE ((int) pixels.size() == height);
+            CHECK (pixels.front().first == 0);
+            CHECK (pixels.back().end == spectrogram::numRows);
+
+            for (size_t pixel = 1; pixel < pixels.size(); ++pixel)
+            {
+                // The next rows up, or the same row again when the pixel rows are narrower than it.
+                const auto& below = pixels[pixel - 1];
+                CAPTURE (pixel, below.first, below.end, pixels[pixel].first, pixels[pixel].end);
+                CHECK ((pixels[pixel].first == below.end || pixels[pixel] == SpectrogramPixelRows { below.end - 1, below.end }));
+            }
+        }
+}
+
+TEST_CASE ("With the Mel Frequency scale, every pixel row shows as many rows", "[spectrogram]")
+{
+    const auto oneEach = spectrogramRowsForPixels (spectrogram::numRows, FrequencyScale::mel);
+    REQUIRE ((int) oneEach.size() == spectrogram::numRows);
+
+    for (int pixel = 0; pixel < spectrogram::numRows; ++pixel)
+        CHECK (oneEach[(size_t) pixel] == SpectrogramPixelRows { pixel, pixel + 1 });
+
+    const auto twoEach = spectrogramRowsForPixels (spectrogram::numRows / 2, FrequencyScale::mel);
+    REQUIRE ((int) twoEach.size() == spectrogram::numRows / 2);
+
+    for (int pixel = 0; pixel < spectrogram::numRows / 2; ++pixel)
+        CHECK (twoEach[(size_t) pixel] == SpectrogramPixelRows { 2 * pixel, 2 * pixel + 2 });
+}
+
+TEST_CASE ("With the Linear Frequency scale, height is in proportion to frequency", "[spectrogram]")
+{
+    constexpr int height = 1000;
+    const auto pixels = spectrogramRowsForPixels (height, FrequencyScale::linear);
+
+    // From 20 Hz at the bottom to 20 kHz at the top: 1 kHz about 49 pixel rows up, 10.01 kHz half way, and so on.
+    // Rows are wider than a pixel high up, so allow a few pixel rows either way.
+    CHECK (std::abs (pixelForFrequency (pixels, 1000.0) - 49) <= 2);
+    CHECK (std::abs (pixelForFrequency (pixels, 5000.0) - 249) <= 3);
+    CHECK (std::abs (pixelForFrequency (pixels, 10010.0) - 500) <= 4);
+    CHECK (std::abs (pixelForFrequency (pixels, 19000.0) - 950) <= 5);
+
+    // Everything below 700 Hz is in the bottom few percent, not about a fifth as with Mel.
+    CHECK (pixelForFrequency (pixels, 700.0) < height * 4 / 100);
+}
+
+namespace
+{
 constexpr double sampleRate = 48000.0;
 
 Source makeSource (int numChannels, double seconds)

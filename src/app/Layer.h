@@ -3,6 +3,7 @@
 #include "SourceAnalyses.h"
 
 #include <AmplitudeScale.h>
+#include <FrequencyScale.h>
 #include <Layout.h>
 #include <VisibleRange.h>
 
@@ -33,6 +34,9 @@ public:
 
     /** How the Waveform maps amplitude to height; returns whether this Layer must be drawn again. */
     virtual bool setAmplitudeScale (AmplitudeScale, DecibelFloor) { return false; }
+
+    /** How the Spectrogram maps frequency to height; returns whether this Layer must be drawn again. */
+    virtual bool setFrequencyScale (FrequencyScale) { return false; }
 
     /** Forgets what it last drew: the results it was drawn from have gone. */
     virtual void forgetDrawing() = 0;

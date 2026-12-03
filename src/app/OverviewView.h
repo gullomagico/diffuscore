@@ -11,8 +11,8 @@ namespace diffuscore
 {
 /** The Overview: the whole Source fitted to the width, drawn from the Spectrogram or the Waveform as the performer
     chooses, with the Visible Range marked on it and the Playhead as a thin line. Drawn from the Waveform, it follows
-    the Amplitude scale and the Decibel floor, like a Waveform Lane. Empty, and ignoring presses, until the analysis
-    it is drawn from has finished; it never falls back to the other one.
+    the Amplitude scale and the Decibel floor, like a Waveform Lane; drawn from the Spectrogram, the Frequency scale.
+    Empty, and ignoring presses, until the analysis it is drawn from has finished; it never falls back to the other one.
 
     Dragging the mark moves the Visible Range; pressing elsewhere centres the Visible Range there (and dragging
     carries on from there). Both are reported through onMoveVisibleRange, as scrolling by hand. The Overview
@@ -33,6 +33,9 @@ public:
 
     /** How the Waveform maps amplitude to height, when drawn from the Waveform. */
     void setAmplitudeScale (AmplitudeScale scale, DecibelFloor floor);
+
+    /** How the Spectrogram maps frequency to height, when drawn from the Spectrogram. */
+    void setFrequencyScale (FrequencyScale scale);
 
     /** The Visible Range to mark, or none without a Source. */
     void setVisibleRange (std::optional<VisibleRange> range);
@@ -63,6 +66,7 @@ private:
     OverviewDrawnFrom drawnFrom = OverviewDrawnFrom::spectrogram;
     AmplitudeScale amplitudeScale = AmplitudeScale::linear;
     DecibelFloor decibelFloor = DecibelFloor::minus60;
+    FrequencyScale frequencyScale = FrequencyScale::mel;
     std::optional<VisibleRange> visibleRange;
     std::optional<double> playhead;
     std::optional<OverviewDrag> drag; // while the mouse is down

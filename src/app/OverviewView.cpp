@@ -53,6 +53,20 @@ void OverviewView::setAmplitudeScale (AmplitudeScale scale, DecibelFloor floor)
     }
 }
 
+void OverviewView::setFrequencyScale (FrequencyScale scale)
+{
+    if (scale == frequencyScale)
+        return;
+
+    frequencyScale = scale;
+
+    if (drawnFrom == OverviewDrawnFrom::spectrogram)
+    {
+        image = {};
+        repaint();
+    }
+}
+
 bool OverviewView::hasDrawnAnalysis() const noexcept
 {
     return drawnFrom == OverviewDrawnFrom::waveform ? waveform != nullptr : spectrogram != nullptr;
@@ -72,7 +86,7 @@ juce::Image OverviewView::renderImage (int width, int height) const
     const VisibleRange wholeSource (visibleRange->getSourceDuration(), 0.0, 0.0);
 
     if (drawnFrom == OverviewDrawnFrom::spectrogram)
-        return renderSpectrogramImage (*spectrogram, wholeSource, width, height);
+        return renderSpectrogramImage (*spectrogram, wholeSource, width, height, frequencyScale);
 
     // Over the Waveform's background, in the Waveform Layer's default colours: the Overview has no colours of its own.
     const auto colours = getDefaultColours (LayerKind::waveform);

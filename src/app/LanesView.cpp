@@ -126,6 +126,7 @@ void LanesView::applyLayout (const Layout& newLayout)
     {
         auto& lane = *laneList.emplace_back (std::make_unique<Lane> (analyses, laneLayout));
         lane.setAmplitudeScale (amplitudeScale, decibelFloor);
+        lane.setFrequencyScale (frequencyScale);
         lane.setVisibleRange (lanes.getVisibleRange());
         lane.setControlsVisible (layoutEditable);
 
@@ -214,6 +215,14 @@ void LanesView::setAmplitudeScale (AmplitudeScale scale, DecibelFloor floor)
 
     for (auto& lane : laneList)
         lane->setAmplitudeScale (scale, floor);
+}
+
+void LanesView::setFrequencyScale (FrequencyScale scale)
+{
+    frequencyScale = scale;
+
+    for (auto& lane : laneList)
+        lane->setFrequencyScale (scale);
 }
 
 void LanesView::setSource (const Source* source)

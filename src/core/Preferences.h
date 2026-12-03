@@ -2,6 +2,7 @@
 
 #include "AmplitudeScale.h"
 #include "Follow.h"
+#include "FrequencyScale.h"
 #include "Layout.h"
 #include "Overview.h"
 
@@ -31,6 +32,9 @@ struct Preferences
 
     /** The quietest level the Waveform shows with the Decibel Amplitude scale. */
     DecibelFloor decibelFloor = DecibelFloor::minus60;
+
+    /** How the Spectrogram maps frequency to height, in both modes so the Score looks the same in rehearsal and in concert. */
+    FrequencyScale frequencyScale = FrequencyScale::mel;
 
     /** What the Overview is drawn from, in both modes so the Score looks the same in rehearsal and in concert.
         Not part of the Layout, so resetting the Layout leaves it as it is. */

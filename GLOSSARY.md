@@ -77,8 +77,12 @@ The quietest level the Waveform shows when its Amplitude scale is Decibel, chose
 _Avoid_: Noise floor, threshold, range
 
 **Spectrogram**:
-The levels of a whole Source over time and frequency, as shown in the main window. For stereo, the two Channels' energies are added, so material in antiphase between L and R stays visible. Frequency runs bottom to top from 20 Hz to 20 kHz on a mel scale (see ADR-0006).
+The levels of a whole Source over time and frequency, as shown in the main window. For stereo, the two Channels' energies are added, so material in antiphase between L and R stays visible. Frequency runs bottom to top from 20 Hz to 20 kHz, spaced as the Frequency scale sets (see ADR-0006).
 _Avoid_: Sonogram, waveform
+
+**Frequency scale**:
+How the Spectrogram maps frequency to height: *Mel* (the default), roughly linear below 700 Hz and logarithmic above (see ADR-0006), or *Linear*, in proportion to frequency, which gives everything below 1 kHz only the bottom few percent. One Preference shared by both modes, so the Score looks the same in rehearsal and in concert.
+_Avoid_: Frequency axis mode, log mode, Hz view
 
 **Zoom**:
 How much of the Source's duration the Lanes show across their width, from the whole Source down to fine detail. Zoom acts on time only; the frequency axis always shows the full range.
@@ -101,7 +105,7 @@ A style of Follow in which the Playhead stays at a fixed position across the wid
 _Avoid_: Smooth scroll, auto-scroll, chase
 
 **Overview**:
-The whole Source in miniature, with the Visible Range marked on it. Drawn from the Spectrogram (the default) or the Waveform, as the performer chooses: one Preference shared by both modes, so the Score looks the same in rehearsal and in concert. Drawn from the Waveform, it follows the Amplitude scale like any Waveform. Blank until the analysis it is drawn from is ready.
+The whole Source in miniature, with the Visible Range marked on it. Drawn from the Spectrogram (the default) or the Waveform, as the performer chooses: one Preference shared by both modes, so the Score looks the same in rehearsal and in concert. Drawn from the Waveform, it follows the Amplitude scale like any Waveform; drawn from the Spectrogram, the Frequency scale. Blank until the analysis it is drawn from is ready.
 _Avoid_: Minimap, navigator
 
 **Playhead**:

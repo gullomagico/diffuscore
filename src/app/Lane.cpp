@@ -206,6 +206,8 @@ void Lane::setLayout (const LaneLayout& layout)
             // What a Layer of the same kind last drew stays valid.
             const auto found = std::find_if (previous.begin(), previous.end(), [&] (const auto& entry) { return entry.layout.kind == layerLayout.kind; });
             auto layer = found != previous.end() ? std::move (found->layer) : makeLayer (layerLayout.kind);
+            layer->setAmplitudeScale (amplitudeScale, decibelFloor); // a new Layer starts with the defaults
+            layer->setFrequencyScale (frequencyScale);
             layers.push_back (makeEntry (layerLayout, std::move (layer)));
         }
 
@@ -329,10 +331,24 @@ void Lane::setVisibleRange (const std::optional<VisibleRange>& range)
 
 void Lane::setAmplitudeScale (AmplitudeScale scale, DecibelFloor floor)
 {
+    amplitudeScale = scale;
+    decibelFloor = floor;
     auto changed = false;
 
     for (auto& entry : layers)
         changed = entry.layer->setAmplitudeScale (scale, floor) || changed;
+
+    if (changed)
+        repaint();
+}
+
+void Lane::setFrequencyScale (FrequencyScale scale)
+{
+    frequencyScale = scale;
+    auto changed = false;
+
+    for (auto& entry : layers)
+        changed = entry.layer->setFrequencyScale (scale) || changed;
 
     if (changed)
         repaint();

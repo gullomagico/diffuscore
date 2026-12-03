@@ -11,9 +11,10 @@ namespace diffuscore
 
     First the settings of each mode. For now, Editor mode only: how Follow moves the Visible Range, and where the
     Playhead stays with continuous scrolling (only editable with continuous scrolling). Then the Waveform, shared by
-    both modes: its Amplitude scale, and the Decibel floor (only editable with the Decibel scale). Then the Overview,
-    also shared by both modes: whether it is drawn from the Spectrogram or the Waveform. Last, the Layout, also shared
-    by both modes: Reset Layout restores the default Layout. */
+    both modes: its Amplitude scale, and the Decibel floor (only editable with the Decibel scale). Then the Spectrogram,
+    also shared by both modes: its Frequency scale. Then the Overview, also shared by both modes: whether it is drawn
+    from the Spectrogram or the Waveform. Last, the Layout, also shared by both modes: Reset Layout restores the
+    default Layout. */
 class PreferencesComponent final : public juce::Component
 {
 public:
@@ -43,6 +44,9 @@ private:
     juce::ComboBox amplitudeScaleBox;
     juce::Label decibelFloorLabel { {}, "Decibel floor" };
     juce::ComboBox decibelFloorBox;
+    juce::Label spectrogramHeading { {}, "Spectrogram" };
+    juce::Label frequencyScaleLabel { {}, "Frequency scale" };
+    juce::ComboBox frequencyScaleBox;
     juce::Label overviewHeading { {}, "Overview" };
     juce::Label overviewDrawnFromLabel { {}, "Drawn from" };
     juce::ComboBox overviewDrawnFromBox;

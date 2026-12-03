@@ -26,6 +26,12 @@ double melToFrequency (double mel)
 double lowestMel() { return frequencyToMel (lowestFrequency); }
 double highestMel() { return frequencyToMel (highestFrequency); }
 
+/** Where this frequency lies on the mel axis, from 0 (lowestFrequency) to 1 (highestFrequency). */
+double melPosition (double frequency)
+{
+    return (frequencyToMel (frequency) - lowestMel()) / (highestMel() - lowestMel());
+}
+
 double rowEdgeFrequency (int rowEdge)
 {
     return melToFrequency (lowestMel() + (highestMel() - lowestMel()) * rowEdge / numRows);
@@ -149,7 +155,30 @@ int spectrogramRowForFrequency (double frequency)
     if (frequency <= lowestFrequency)
         return 0;
 
-    const auto position = (frequencyToMel (frequency) - lowestMel()) / (highestMel() - lowestMel());
-    return juce::jlimit (0, numRows - 1, (int) std::floor (position * numRows));
+    return juce::jlimit (0, numRows - 1, (int) std::floor (melPosition (frequency) * numRows));
+}
+
+std::vector<SpectrogramPixelRows> spectrogramRowsForPixels (int height, FrequencyScale scale)
+{
+    std::vector<SpectrogramPixelRows> pixels ((size_t) std::max (0, height));
+
+    // The row edge, from 0 to numRows, at the bottom of pixel row fromBottom (the top of the image at height).
+    const auto rowEdgeAt = [height, scale] (int fromBottom)
+    {
+        if (scale == FrequencyScale::mel)
+            return (int) ((juce::int64) fromBottom * numRows / height); // in whole numbers, so every pixel row is exact
+
+        const auto frequency = lowestFrequency + (highestFrequency - lowestFrequency) * fromBottom / height;
+        return juce::jlimit (0, numRows, (int) std::floor (melPosition (frequency) * numRows + 1e-9)); // 1e-9: not short of an edge by rounding
+    };
+
+    for (int fromBottom = 0; fromBottom < height; ++fromBottom)
+    {
+        auto& rows = pixels[(size_t) fromBottom];
+        rows.first = std::min (rowEdgeAt (fromBottom), numRows - 1);
+        rows.end = std::max (rows.first + 1, rowEdgeAt (fromBottom + 1));
+    }
+
+    return pixels;
 }
 } // namespace diffuscore

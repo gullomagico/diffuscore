@@ -44,8 +44,10 @@ juce::PixelARGB colourForLevel (float levelDb)
 }
 } // namespace
 
-juce::Image renderSpectrogramImage (const Spectrogram& analysed, const VisibleRange& range, int width, int height)
+juce::Image renderSpectrogramImage (const Spectrogram& analysed, const VisibleRange& range, int width, int height, FrequencyScale scale)
 {
+    jassert (analysed.numRows == spectrogram::numRows); // the rows spectrogramRowsForPixels() maps to
+
     juce::Image image (juce::Image::ARGB, width, height, false);
     const juce::Image::BitmapData pixels (image, juce::Image::BitmapData::writeOnly);
 
@@ -59,6 +61,7 @@ juce::Image renderSpectrogramImage (const Spectrogram& analysed, const VisibleRa
     // Each pixel shows the loudest level among the columns and rows it covers, so short or narrow events
     // stay visible when zoomed out. Zoomed in, neighbouring pixels share a column and repeat it: plain blocks.
     std::vector<float> columnLevels ((size_t) analysed.numRows);
+    const auto pixelRows = spectrogramRowsForPixels (height, scale);
     int previousFirst = -1, previousEnd = -1;
 
     for (int x = 0; x < width; ++x)
@@ -84,12 +87,10 @@ juce::Image renderSpectrogramImage (const Spectrogram& analysed, const VisibleRa
 
         for (int y = 0; y < height; ++y)
         {
-            const auto fromBottom = height - 1 - y;
-            const auto firstRow = fromBottom * analysed.numRows / height;
-            const auto endRow = std::max (firstRow + 1, (fromBottom + 1) * analysed.numRows / height);
+            const auto rows = pixelRows[(size_t) (height - 1 - y)];
             auto level = spectrogram::floorDb;
 
-            for (int row = firstRow; row < endRow; ++row)
+            for (int row = rows.first; row < rows.end; ++row)
                 level = std::max (level, columnLevels[(size_t) row]);
 
             *reinterpret_cast<juce::PixelARGB*> (pixels.getPixelPointer (x, y)) = colourForLevel (level);

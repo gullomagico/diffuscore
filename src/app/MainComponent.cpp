@@ -216,12 +216,15 @@ void MainComponent::showPreferences()
 
 void MainComponent::applyPreferences()
 {
-    // Editor mode is the only mode so far; the Amplitude scale, the Layout and the Overview's analysis are shared by both.
+    // Editor mode is the only mode so far; the Amplitude scale, the Frequency scale, the Layout and the Overview's analysis
+    // are shared by both.
     lanesView.setFollowStyle (preferences.editor.style, preferences.editor.playheadFraction);
     lanesView.setAmplitudeScale (preferences.amplitudeScale, preferences.decibelFloor);
+    lanesView.setFrequencyScale (preferences.frequencyScale);
     lanesView.setLayout (preferences.layout);
     overview.setDrawnFrom (preferences.overviewDrawnFrom);
     overview.setAmplitudeScale (preferences.amplitudeScale, preferences.decibelFloor);
+    overview.setFrequencyScale (preferences.frequencyScale);
 }
 
 bool MainComponent::isLayoutEditable() const noexcept

@@ -9,6 +9,8 @@ constexpr int pageTurnId = 1;
 constexpr int continuousScrollingId = 2;
 constexpr int linearId = 1;
 constexpr int decibelId = 2;
+constexpr int melId = 1;
+constexpr int linearFrequencyId = 2;
 constexpr int spectrogramId = 1;
 constexpr int waveformId = 2;
 
@@ -18,8 +20,8 @@ constexpr int labelWidth = 280;
 constexpr int controlWidth = 240;
 constexpr int rowGap = 8;
 constexpr int sectionGap = 20;
-constexpr int numRows = 10;    // four headings: two followed by two settings, the others by one
-constexpr int numSections = 4; // a rowGap below every row but the last in each section, a sectionGap between sections
+constexpr int numRows = 12;    // five headings: two followed by two settings, the others by one
+constexpr int numSections = 5; // a rowGap below every row but the last in each section, a sectionGap between sections
 } // namespace
 
 PreferencesComponent::PreferencesComponent (const Preferences& initial)
@@ -53,6 +55,12 @@ PreferencesComponent::PreferencesComponent (const Preferences& initial)
 
     decibelFloorBox.onChange = [this] { changed(); };
 
+    frequencyScaleBox.addItem ("Mel", melId);
+    frequencyScaleBox.addItem ("Linear", linearFrequencyId);
+    frequencyScaleBox.setSelectedId (preferences.frequencyScale == FrequencyScale::linear ? linearFrequencyId : melId,
+                                     juce::dontSendNotification);
+    frequencyScaleBox.onChange = [this] { changed(); };
+
     overviewDrawnFromBox.addItem ("Spectrogram", spectrogramId);
     overviewDrawnFromBox.addItem ("Waveform", waveformId);
     overviewDrawnFromBox.setSelectedId (preferences.overviewDrawnFrom == OverviewDrawnFrom::waveform ? waveformId : spectrogramId,
@@ -65,16 +73,17 @@ PreferencesComponent::PreferencesComponent (const Preferences& initial)
         reportChange();
     };
 
-    for (auto* heading : { &editorModeHeading, &waveformHeading, &overviewHeading, &layoutHeading })
+    for (auto* heading : { &editorModeHeading, &waveformHeading, &spectrogramHeading, &overviewHeading, &layoutHeading })
         heading->setFont (juce::FontOptions (16.0f).withStyle ("Bold"));
 
-    for (auto* label : { &editorModeHeading, &followStyleLabel, &playheadPositionLabel, &waveformHeading, &amplitudeScaleLabel, &decibelFloorLabel, &overviewHeading, &overviewDrawnFromLabel, &layoutHeading, &resetLayoutLabel })
+    for (auto* label : { &editorModeHeading, &followStyleLabel, &playheadPositionLabel, &waveformHeading, &amplitudeScaleLabel, &decibelFloorLabel, &spectrogramHeading, &frequencyScaleLabel, &overviewHeading, &overviewDrawnFromLabel, &layoutHeading, &resetLayoutLabel })
         addAndMakeVisible (label);
 
     addAndMakeVisible (followStyleBox);
     addAndMakeVisible (playheadPositionSlider);
     addAndMakeVisible (amplitudeScaleBox);
     addAndMakeVisible (decibelFloorBox);
+    addAndMakeVisible (frequencyScaleBox);
     addAndMakeVisible (overviewDrawnFromBox);
     addAndMakeVisible (resetLayoutButton);
     updateEnablement();
@@ -95,6 +104,7 @@ void PreferencesComponent::changed()
     if (const auto index = decibelFloorBox.getSelectedId() - 1; index >= 0 && index < (int) std::size (allDecibelFloors))
         preferences.decibelFloor = allDecibelFloors[index];
 
+    preferences.frequencyScale = frequencyScaleBox.getSelectedId() == linearFrequencyId ? FrequencyScale::linear : FrequencyScale::mel;
     preferences.overviewDrawnFrom = overviewDrawnFromBox.getSelectedId() == waveformId ? OverviewDrawnFrom::waveform : OverviewDrawnFrom::spectrogram;
 
     updateEnablement();
@@ -146,6 +156,14 @@ void PreferencesComponent::resized()
     auto floorRow = area.removeFromTop (rowHeight);
     decibelFloorLabel.setBounds (floorRow.removeFromLeft (labelWidth));
     decibelFloorBox.setBounds (floorRow);
+
+    area.removeFromTop (sectionGap);
+    spectrogramHeading.setBounds (area.removeFromTop (rowHeight));
+    area.removeFromTop (rowGap);
+
+    auto frequencyScaleRow = area.removeFromTop (rowHeight);
+    frequencyScaleLabel.setBounds (frequencyScaleRow.removeFromLeft (labelWidth));
+    frequencyScaleBox.setBounds (frequencyScaleRow);
 
     area.removeFromTop (sectionGap);
     overviewHeading.setBounds (area.removeFromTop (rowHeight));

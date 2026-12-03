@@ -66,6 +66,9 @@ public:
     /** How the Waveform maps amplitude to height, in every Layer that shows it, including Lanes built later. */
     void setAmplitudeScale (AmplitudeScale scale, DecibelFloor floor);
 
+    /** How the Spectrogram maps frequency to height, in every Layer that shows it, including Lanes built later. */
+    void setFrequencyScale (FrequencyScale scale);
+
     /** Maps the Lanes over this Source, from the whole Source with Follow on, or over nothing when nullptr.
         The Lanes draw it once the SourceAnalyses have analysed it. */
     void setSource (const Source* source);
@@ -213,6 +216,7 @@ private:
     int lastLayerEditId = 0;
     AmplitudeScale amplitudeScale = AmplitudeScale::linear;
     DecibelFloor decibelFloor = DecibelFloor::minus60;
+    FrequencyScale frequencyScale = FrequencyScale::mel;
     // What the Lanes and listeners were last told, so they hear only of changes.
     std::optional<VisibleRange> notifiedRange;
     std::optional<double> paintedPlayhead; // as a fraction of the width
