@@ -1,3 +1,7 @@
+---
+status: superseded by ADR-0010
+---
+
 # The Layout is a Preference shared by both modes
 
 Performers arrange the Lanes to suit their practice (ADR-0004, ADR-0007): which Lanes there are, their order and heights, and the Layers each one holds with their places, sizes and colours. This Layout is one Preference shared by Editor mode and Performance mode, like the Amplitude scale, because it shapes what the Score looks like: the performer should read in concert the same picture they built in rehearsal. It can only be changed in Editor mode, so nothing is rearranged by accident on stage.

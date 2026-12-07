@@ -5,7 +5,7 @@ A desktop application where performers of acousmatic music build personal diffus
 ## Documents
 
 **Score**:
-The document a performer creates and edits for one piece. A Score is built on exactly one Source.
+The document a performer creates and edits for one piece: its Signs and its Layout. A Score is built on exactly one Source. Scores are personal, but another performer can open one and see it exactly as its author does.
 _Avoid_: Project, session, track
 
 **Source**:
@@ -19,7 +19,7 @@ _Avoid_: Setlist, project
 ## Scoring
 
 **Sign** _(planned)_:
-Anything the performer places on their Score to guide the diffusion, anchored at a time in the Source and at a height given as a share of the Sheet's height.
+Anything the performer places on their Score to guide the diffusion, anchored at a time in the Source, in one Lane, at a height given as a share of that Lane's height. A Sign stays within its Lane and scales with it (see ADR-0010).
 _Avoid_: Mark, marker, symbol, annotation
 
 ## Modes
@@ -49,7 +49,7 @@ The scrolling area under the time ruler on which the Score is read and written: 
 _Avoid_: Canvas, paper, page, view
 
 **Lane**:
-One horizontal band of the Sheet that holds Layers, or none (a blank band, as long as another Lane holds one), stacked with the other Lanes under the time ruler as the Layout sets; it draws nothing itself. Every Lane shows the same Visible Range (see ADR-0007). A Lane whose only Layer is the Waveform at full height is called the Waveform Lane, and likewise for the Spectrogram.
+One horizontal band of the Sheet that holds Layers, or none (a blank band, e.g. for Signs, as long as another Lane holds one), and the Signs placed in it, stacked with the other Lanes under the time ruler as the Layout sets; it draws nothing itself. Every Lane shows the same Visible Range (see ADR-0007). A Lane whose only Layer is the Waveform at full height is called the Waveform Lane, and likewise for the Spectrogram.
 _Avoid_: Section, panel, track, row
 
 **Layer**:
@@ -57,7 +57,7 @@ One display placed in a Lane: the Waveform, the Waveform of one Channel, or the 
 _Avoid_: Overlay, display, view
 
 **Layout**:
-The performer's arrangement of the Lanes: which Lanes there are, their order and heights, and each one's Layers with their places, sizes and colours. One Preference shared by both modes, so the Score looks the same in rehearsal and in concert; by default, a Waveform Lane above a Spectrogram Lane.
+A Score's arrangement of its picture of the Source: which Lanes there are, their order and heights, each one's Layers with their places, sizes and colours, and the Amplitude scale, Decibel floor and Frequency scale. It belongs to the Score, so the picture under its Signs is the same in rehearsal and in concert, and changes only for that Score (see ADR-0010). A new Score starts from the default Layout, a Preference; by factory default, a Waveform Lane above a Spectrogram Lane.
 _Avoid_: Arrangement, preset, view
 
 **Layout editing**:
@@ -69,11 +69,11 @@ The amplitude of each Channel of a Source over time, as shown in the main window
 _Avoid_: Oscillogram, envelope, peaks
 
 **Amplitude scale**:
-How the Waveform maps amplitude to height: *Linear* (the default), or *Decibel*, where the zero line stands for the Decibel floor and the edge for 0 dBFS, and anything quieter than the floor is drawn as silence. In Decibel, mono shows its Channel's magnitude mirrored above and below the zero line. One Preference shared by both modes, so the Score looks the same in rehearsal and in concert.
+How the Waveform maps amplitude to height: *Linear* (the default), or *Decibel*, where the zero line stands for the Decibel floor and the edge for 0 dBFS, and anything quieter than the floor is drawn as silence. In Decibel, mono shows its Channel's magnitude mirrored above and below the zero line. Part of the Score's Layout.
 _Avoid_: dB view, waveform scale, log mode
 
 **Decibel floor**:
-The quietest level the Waveform shows when its Amplitude scale is Decibel, chosen by the performer; −60 dBFS by default.
+The quietest level the Waveform shows when its Amplitude scale is Decibel; part of the Score's Layout, −60 dBFS by default.
 _Avoid_: Noise floor, threshold, range
 
 **Spectrogram**:
@@ -81,7 +81,7 @@ The levels of a whole Source over time and frequency, as shown in the main windo
 _Avoid_: Sonogram, waveform
 
 **Frequency scale**:
-How the Spectrogram maps frequency to height: *Mel* (the default), roughly linear below 700 Hz and logarithmic above (see ADR-0006), or *Linear*, in proportion to frequency, which gives everything below 1 kHz only the bottom few percent. One Preference shared by both modes, so the Score looks the same in rehearsal and in concert.
+How the Spectrogram maps frequency to height: *Mel* (the default), roughly linear below 700 Hz and logarithmic above (see ADR-0006), or *Linear*, in proportion to frequency, which gives everything below 1 kHz only the bottom few percent. Part of the Score's Layout.
 _Avoid_: Frequency axis mode, log mode, Hz view
 
 **Zoom**:
