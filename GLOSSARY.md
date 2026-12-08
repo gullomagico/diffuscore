@@ -4,16 +4,20 @@ A desktop application where performers of acousmatic music build personal diffus
 
 ## Documents
 
+**Project**:
+What a performer creates, opens and shares: a folder holding its own copies of its Sources and the Scores built on them. It is self-contained, so copying the folder shares everything in it. For now a Project holds one Source and one Score.
+_Avoid_: Session, document, workspace
+
 **Score**:
-The document a performer creates and edits for one piece: its Signs and its Layout. A Score is built on exactly one Source. Scores are personal, but another performer can open one and see it exactly as its author does.
+What a performer builds in a Project for one piece: its Signs and its Layout. A Score is built on exactly one of its Project's Sources; several Scores can be built on the same Source. Scores are personal, but another performer can open the Project and see them exactly as their author does.
 _Avoid_: Project, session, track
 
 **Source**:
-The stereo or mono PCM audio a Score is built on, as loaded into DiffuScore.
+The stereo or mono PCM audio a Score is built on. A Project holds each of its Sources once, as a copy of the original audio file made when the Source was added.
 _Avoid_: Track, clip, file, audio
 
 **Playlist** _(planned)_:
-An ordered collection of Scores, e.g. the movements of a long work or the programme of a concert.
+An ordered selection of a Project's Scores, e.g. the movements of a long work or the programme of a concert.
 _Avoid_: Setlist, project
 
 ## Scoring
