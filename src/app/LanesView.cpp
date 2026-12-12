@@ -114,7 +114,11 @@ void LanesView::applyLayout (const Layout& newLayout)
         // The Lanes stay, keeping what their Layers drew: only their Layers, places or heights changed, as while
         // dragging a divider or a grip.
         for (size_t i = 0; i < laneList.size(); ++i)
+        {
             laneList[i]->setLayout (layout.getLanes()[i]);
+            laneList[i]->setAmplitudeScale (layout.getAmplitudeScale(), layout.getDecibelFloor());
+            laneList[i]->setFrequencyScale (layout.getFrequencyScale());
+        }
 
         resized();
         return;
@@ -125,8 +129,8 @@ void LanesView::applyLayout (const Layout& newLayout)
     for (const auto& laneLayout : layout.getLanes())
     {
         auto& lane = *laneList.emplace_back (std::make_unique<Lane> (analyses, laneLayout));
-        lane.setAmplitudeScale (amplitudeScale, decibelFloor);
-        lane.setFrequencyScale (frequencyScale);
+        lane.setAmplitudeScale (layout.getAmplitudeScale(), layout.getDecibelFloor());
+        lane.setFrequencyScale (layout.getFrequencyScale());
         lane.setVisibleRange (lanes.getVisibleRange());
         lane.setControlsVisible (layoutEditable);
 
@@ -206,23 +210,6 @@ void LanesView::endDrag()
     // Once per drag, not on every mouse move.
     if (changed)
         notifyLayoutChanged();
-}
-
-void LanesView::setAmplitudeScale (AmplitudeScale scale, DecibelFloor floor)
-{
-    amplitudeScale = scale;
-    decibelFloor = floor;
-
-    for (auto& lane : laneList)
-        lane->setAmplitudeScale (scale, floor);
-}
-
-void LanesView::setFrequencyScale (FrequencyScale scale)
-{
-    frequencyScale = scale;
-
-    for (auto& lane : laneList)
-        lane->setFrequencyScale (scale);
 }
 
 void LanesView::setSource (const Source* source)

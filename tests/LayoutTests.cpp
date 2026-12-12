@@ -640,3 +640,40 @@ TEST_CASE ("A Waveform Layer's colours can be set one by one, each Layer's on it
 
     CHECK (coloured.withLayerColour (1, LayerKind::waveform, 1, orange).getLanes()[1].layers[1] == layout.getLanes()[1].layers[1]);
 }
+
+TEST_CASE ("Changing the Lanes or Layers of a Layout keeps its scales", "[layout]")
+{
+    const auto scaled = Layout::make ({ { 1, { LayerKind::waveform } }, { 1, { LayerKind::spectrogram } } })
+                            ->withAmplitudeScale (AmplitudeScale::decibel)
+                            .withDecibelFloor (DecibelFloor::minus90)
+                            .withFrequencyScale (FrequencyScale::linear);
+
+    for (const auto& changed : { scaled.withDividerDragged (100, 0, 10, 10),
+                                 scaled.withLaneAdded (0, LanePosition::below, std::nullopt),
+                                 scaled.withLaneMovedUp (1),
+                                 scaled.withLaneRemoved (0),
+                                 scaled.withLayerAdded (0, LayerKind::spectrogram),
+                                 scaled.withLayerAdded (0, LayerKind::spectrogram).withLayerRemoved (0, LayerKind::waveform),
+                                 scaled.withLayerResized (0, LayerKind::waveform, 100, -50, 10),
+                                 scaled.withLayerOpacity (0, LayerKind::waveform, 0.5),
+                                 scaled.withLayerColour (0, LayerKind::waveform, 0, 0xff102030) })
+    {
+        CHECK (changed != scaled);
+        CHECK (changed.getAmplitudeScale() == AmplitudeScale::decibel);
+        CHECK (changed.getDecibelFloor() == DecibelFloor::minus90);
+        CHECK (changed.getFrequencyScale() == FrequencyScale::linear);
+    }
+}
+
+TEST_CASE ("A Layout with another scale is another Layout, with the same Lanes", "[layout]")
+{
+    const auto& factory = Layout::getDefault();
+
+    for (const auto& changed : { factory.withAmplitudeScale (AmplitudeScale::decibel),
+                                 factory.withDecibelFloor (DecibelFloor::minus48),
+                                 factory.withFrequencyScale (FrequencyScale::linear) })
+    {
+        CHECK (changed != factory);
+        CHECK (changed.getLanes() == factory.getLanes());
+    }
+}

@@ -47,8 +47,9 @@ public:
     explicit LanesView (SourceAnalyses& analyses);
     ~LanesView() override;
 
-    /** Builds the Lanes from this Layout, each under a thin divider, if it differs from the current one; when
-        the number of Lanes is the same, the Lanes are kept and told their new Layers. The Visible Range, Follow and
+    /** Builds the Lanes from this Layout, each under a thin divider, drawing their Layers with its scales, if it
+        differs from the current one; when the number of Lanes is the same, the Lanes are kept and told their new
+        Layers and scales. The Visible Range, Follow and
         the Playhead stay as they were. A drag of a divider or a grip under way is abandoned, as is an edit of a
         Layer's opacity or colours, closing its callout. */
     void setLayout (const Layout& layout);
@@ -62,12 +63,6 @@ public:
         callout of a Layer's opacity or colour, if it changed, and on every other change made through the Lane and
         Layer menus. */
     std::function<void (const Layout&)> onLayoutChanged;
-
-    /** How the Waveform maps amplitude to height, in every Layer that shows it, including Lanes built later. */
-    void setAmplitudeScale (AmplitudeScale scale, DecibelFloor floor);
-
-    /** How the Spectrogram maps frequency to height, in every Layer that shows it, including Lanes built later. */
-    void setFrequencyScale (FrequencyScale scale);
 
     /** Maps the Lanes over this Source, from the whole Source with Follow on, or over nothing when nullptr.
         The Lanes draw it once the SourceAnalyses have analysed it. */
@@ -214,9 +209,6 @@ private:
     std::optional<LayerEdit> layerEdit;
     juce::Component::SafePointer<juce::CallOutBox> layerEditor; // the callout of layerEdit, while open
     int lastLayerEditId = 0;
-    AmplitudeScale amplitudeScale = AmplitudeScale::linear;
-    DecibelFloor decibelFloor = DecibelFloor::minus60;
-    FrequencyScale frequencyScale = FrequencyScale::mel;
     // What the Lanes and listeners were last told, so they hear only of changes.
     std::optional<VisibleRange> notifiedRange;
     std::optional<double> paintedPlayhead; // as a fraction of the width

@@ -25,7 +25,10 @@ public:
 
     void systemRequestedQuit() override
     {
-        quit();
+        if (mainWindow != nullptr)
+            mainWindow->quitAfterAskingToSave();
+        else
+            quit();
     }
 
     void anotherInstanceStarted (const juce::String&) override {}

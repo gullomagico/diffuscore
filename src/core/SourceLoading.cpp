@@ -81,6 +81,16 @@ std::optional<juce::String> refusalBeforeDecoding (const SourceFormat& format, j
     return std::nullopt;
 }
 
+std::optional<juce::String> refusalBeforeCopying (juce::int64 fileBytes, juce::int64 freeBytes)
+{
+    if (fileBytes <= freeBytes)
+        return std::nullopt;
+
+    return "Not enough free disk space to copy this file into the Project: it takes "
+           + juce::File::descriptionOfSizeInBytes (fileBytes) + ", but only "
+           + juce::File::descriptionOfSizeInBytes (std::max<juce::int64> (freeBytes, 0)) + " is free.";
+}
+
 SourceLoadResult decodeSource (juce::AudioFormatReader& reader,
                                const juce::String& fileName,
                                juce::uint64 availableRamBytes,

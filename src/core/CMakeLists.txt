@@ -5,8 +5,12 @@ add_library(diffuscore_core STATIC
     Follow.cpp
     Lanes.cpp
     Layout.cpp
+    LayoutText.cpp
+    LayoutXml.cpp
     Overview.cpp
     Preferences.cpp
+    Project.cpp
+    ProjectFolder.cpp
     SourceLoading.cpp
     Spectrogram.cpp
     TimeRuler.cpp

@@ -14,8 +14,8 @@ target_sources(DiffuScore PRIVATE
     OverviewView.cpp
     PreferencesComponent.cpp
     SourceAnalyses.cpp
-    SourceLoadingWindow.cpp
     SpectrogramImage.cpp
+    TaskWindow.cpp
     TimeRulerView.cpp
     WaveformImage.cpp)
 

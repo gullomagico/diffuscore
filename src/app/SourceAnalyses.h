@@ -11,7 +11,7 @@
 namespace diffuscore
 {
 /** The analyses of the Source that the Layers and the Overview draw from: the Waveform and the Spectrogram.
-    Each runs once per Source on its own background thread, however many Layers show it (ADR-0008), and its
+    Each runs once per Source on its own background thread, however many Layers show it (ADR-0010), and its
     result is shared by all of them. */
 class SourceAnalyses final : private juce::Timer
 {

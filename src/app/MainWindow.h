@@ -4,7 +4,12 @@
 
 namespace diffuscore
 {
-/** The resizable main window, with the menu bar (File → Open, Audio Settings, Quit; Transport → Play/Pause, Stop; View → Zoom In, Zoom Out, Zoom Out to Whole Source). */
+class MainComponent;
+
+/** The resizable main window, titled after the open Project, with the menu bar (File → New Project, Open Project,
+    Save, Save Project As, Close Project, Add Source, Locate Source, Audio Settings, Preferences, Quit; Transport →
+    Play/Pause, Stop; View → Zoom, Follow, Layout Editing, the Score's scales, Use this Layout as Default for New
+    Scores). */
 class MainWindow final : public juce::DocumentWindow,
                          private juce::MenuBarModel
 {
@@ -14,12 +19,16 @@ public:
 
     void closeButtonPressed() override;
 
+    /** Quits, after asking to save the open Project's unsaved changes, if any. */
+    void quitAfterAskingToSave();
+
 private:
     juce::StringArray getMenuBarNames() override;
     juce::PopupMenu getMenuForIndex (int topLevelMenuIndex, const juce::String& menuName) override;
     void menuItemSelected (int menuItemID, int topLevelMenuIndex) override;
 
     juce::ApplicationCommandManager commandManager;
+    MainComponent* mainComponent = nullptr; // the content, owned by the window
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MainWindow)
 };

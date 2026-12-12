@@ -34,6 +34,8 @@ struct SourceFormat
     int numChannels = 0;
     juce::int64 lengthInFrames = 0;
     double sampleRate = 0.0;
+
+    bool operator== (const SourceFormat&) const = default;
 };
 
 /** The size of the file once decoded into RAM: frames × channels × 4 bytes (ADR-0003). */
@@ -41,6 +43,10 @@ juce::uint64 estimatedDecodedBytes (const SourceFormat& format);
 
 /** Why a file with this format can't become a Source, or nothing if it can be decoded. */
 std::optional<juce::String> refusalBeforeDecoding (const SourceFormat& format, juce::uint64 availableRamBytes);
+
+/** Why the original audio file, of this size in bytes, can't be copied into a Project on a disk with this much free
+    space, or nothing if the copy fits (ADR-0011). */
+std::optional<juce::String> refusalBeforeCopying (juce::int64 fileBytes, juce::int64 freeBytes);
 
 /** Called during decoding with the progress so far (0 to 1). Returning false stops the decoding. */
 using DecodeProgressCallback = std::function<bool (double progress)>;

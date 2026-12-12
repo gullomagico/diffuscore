@@ -3,9 +3,11 @@
 #include "LanesView.h"
 #include "OverviewView.h"
 #include "SourceAnalyses.h"
+#include "TaskWindow.h"
 #include "TimeRulerView.h"
 
 #include <Preferences.h>
+#include <ProjectFolder.h>
 #include <SourceLoading.h>
 #include <Transport.h>
 
@@ -14,11 +16,21 @@
 
 namespace diffuscore
 {
-class SourceLoadingWindow;
+/** The content of the main window: holds the open Project (ADR-0011), its Score and the Score's Source.
 
-/** The content of the main window: holds the Source, opens files by menu or drag-and-drop,
-    shows only an invitation to open one until a Source is loaded, then shows the Source in Lanes (as the Layout Preference arranges them) under a time ruler and the Overview, following the Playhead (Follow) as the Preferences say, and its details in the bottom bar. Owns the audio device,
-    switched to the Source's sample rate on load (ADR-0002), and plays the Source to it through the Transport. */
+    Without a Project, it shows only an invitation to create or open one (New Project, Open Project, or a Project
+    folder or project file dropped on it); with an empty Project, an invitation to add its Source. With a Score, it
+    shows the Source in Lanes, as the Score's Layout arranges them (ADR-0010), under a time ruler and the Overview,
+    following the Playhead (Follow) as the Preferences say, and its details in the bottom bar; a Score whose Source is
+    missing shows its Lanes empty, and DiffuScore offers to locate a replacement.
+
+    Any change to the Score's Layout, on the Sheet or by the View menu's scales, leaves the Project with unsaved
+    changes until it is saved, shown in the title; Zoom, the Visible Range and the Transport are not saved, and a
+    Project always opens on the whole Source with the Transport at the start. New Project, Open Project, Close Project
+    and quitting ask to save unsaved changes first.
+
+    Owns the audio device, switched to the Source's sample rate on load (ADR-0002), and plays the Source to it
+    through the Transport. */
 class MainComponent final : public juce::Component,
                             public juce::ApplicationCommandTarget,
                             public juce::FileDragAndDropTarget,
@@ -30,7 +42,7 @@ class MainComponent final : public juce::Component,
 public:
     enum CommandIDs
     {
-        openFile = 0x2000,
+        newProject = 0x2000,
         audioSettings,
         playPause,
         stopPlayback,
@@ -39,11 +51,34 @@ public:
         zoomOutToWholeSource,
         toggleFollow,
         toggleLayoutEditing,
-        openPreferences
+        openPreferences,
+        openProject,
+        saveProject,
+        saveProjectAs,
+        closeProject,
+        addSource,
+        locateSource,
+        useLayoutAsDefault,
+        amplitudeScaleLinear,
+        amplitudeScaleDecibel,
+        frequencyScaleMel,
+        frequencyScaleLinear,
+        decibelFloorFirst // one command per Decibel floor, in the order of allDecibelFloors: keep last
     };
 
     explicit MainComponent (juce::ApplicationCommandManager& commandManager);
     ~MainComponent() override;
+
+    /** Calls thenContinue at once without unsaved changes; with them, asks whether to save them first (Save, Don't
+        Save, Cancel), and calls it once saved, or not saved by choice; never on Cancel, or if saving fails. Does
+        nothing while a task or a question is under way. */
+    void askToSaveChanges (std::function<void()> thenContinue);
+
+    /** The window's title: the Project's name, marked while it has unsaved changes. */
+    juce::String getTitle() const;
+
+    /** Called whenever getTitle() changes. */
+    std::function<void()> onTitleChanged;
 
     void paint (juce::Graphics& g) override;
     void paintOverChildren (juce::Graphics& g) override;
@@ -92,7 +127,6 @@ private:
     bool isLayoutEditable() const noexcept;
     /** Switches Layout editing on or off, updating the Lanes, the button and the menu tick. */
     void setLayoutEditing (bool shouldEdit);
-    void layoutChanged (const Layout& layout);
     void switchDeviceToSourceRate();
     void updatePlayability();
     bool isPlayable() const noexcept { return source != nullptr && ! playbackRefusal.has_value(); }
@@ -100,19 +134,57 @@ private:
     juce::String describeElapsedAndTotal() const;
     juce::Rectangle<int> getBottomBarArea() const;
     void updateEmptyView();
-    juce::String describeOpenFileShortcut() const;
+    juce::String describeShortcut (juce::CommandID commandID) const;
+    void showWarning (const juce::String& title, const juce::String& message);
+    void showPlaybackRefusal();
 
-    void chooseFileToOpen();
-    void requestOpen (const juce::File& file);
-    void startLoading (const juce::File& file);
-    void loadingFinished (juce::File file, SourceLoadResult result);
-    bool isLoading() const noexcept { return loadingWindow != nullptr; }
+    /** The open Score: for now, the Project's only one. nullptr without a Project, or in an empty Project. */
+    Score* getScore() noexcept;
+    const Score* getScore() const noexcept;
+    bool hasUnsavedChanges() const { return project.has_value() && *project != savedProject; }
+    /** Whether a task (copying, decoding) or a question is under way: no other Project action starts meanwhile. */
+    bool isBusy() const noexcept { return taskWindow != nullptr || isAskingToSave; }
+
+    /** Puts this Project in place of the open one (none to close it), as saved, without its Source loaded yet. */
+    void setProject (std::optional<Project> replacement);
+    /** Puts this Source in place of the loaded one (nullptr to unload it), at its start, on the whole of it. */
+    void setSource (std::unique_ptr<Source> newSource);
+    /** Updates everything that shows the Project: the title, the commands and the views. */
+    void projectChanged();
+    /** Shows the open Score's Layout, or the default Layout without one. */
+    void applyScoreLayout();
+    /** Changes the open Score's Layout, leaving the Project with unsaved changes. */
+    void setScoreLayout (const Layout& layout);
+    void useLayoutAsDefaultForNewScores();
+
+    /** Asks for a file with this title and starting place, then calls onChosen with it, unless cancelled. */
+    void chooseFile (const juce::String& title, const juce::File& startingPlace, const juce::String& wildcard, int chooserFlags,
+                     std::function<void (const juce::File&)> onChosen);
+    void chooseNewProject();
+    void chooseProjectToOpen();
+    void openProjectAt (const juce::File& folderOrProjectFile);
+    /** Asks for an audio file, then adds it to the empty Project, or puts it in place of the Source replaced. */
+    void chooseSourceFile (std::optional<ProjectSource> replaced);
+    void startAddingSource (const juce::File& original, std::optional<ProjectSource> replaced);
+    void sourceAdded (juce::File original, SourceCopyResult copy, SourceLoadResult load, bool cancelled, std::optional<ProjectSource> replaced);
+    void startLoadingScoreSource();
+    void scoreSourceLoaded (juce::File file, SourceLoadResult result, bool cancelled);
+    void offerToLocateSource();
+    /** The Source of the open Score, as the Project lists it; nullptr without a Score. */
+    const ProjectSource* getScoreSource() const;
+    bool saveProjectFile();
+    void chooseSaveProjectAs();
+    void startSavingProjectAs (const juce::File& newFolder);
+    void savedProjectAs (ProjectResult result);
+    void startTask (const juce::String& title, TaskWindow::Task task, TaskWindow::FinishedCallback onFinished);
 
     juce::ApplicationCommandManager& commands;
     juce::ApplicationProperties settings;
     Preferences preferences; // as read from settings, then as changed in the Preferences window
     juce::AudioDeviceManager deviceManager;
-    std::unique_ptr<Source> source;
+    std::optional<Project> project;
+    Project savedProject;              // the open Project as its project file holds it
+    std::unique_ptr<Source> source;    // the open Score's, once loaded
     Transport transport;                         // plays source; the audio callback is removed whenever source changes
     std::atomic<double> sourceSampleRate { 0.0 }; // for audioDeviceAboutToStart(), whichever thread calls it
     std::optional<juce::String> playbackRefusal;  // why the loaded Source can't play on the current device
@@ -120,17 +192,20 @@ private:
     LanesView lanesView { analyses }; // after the analyses its Lanes draw from, so destroyed before them
     TimeRulerView timeRuler;          // above the Lanes, spanning the same x range
     OverviewView overview;            // above the time ruler; after analyses, so destroyed before the analyses it shows
-    std::unique_ptr<SourceLoadingWindow> loadingWindow;
+    std::unique_ptr<TaskWindow> taskWindow;
     std::unique_ptr<juce::FileChooser> fileChooser;
     juce::Component::SafePointer<juce::DialogWindow> preferencesWindow; // at most one; closed with this component
     juce::TextButton playPauseButton { "Play" };
     juce::TextButton stopButton { "Stop" };
     juce::TextButton followButton { "Follow" }; // lit while Follow is on
     juce::TextButton layoutEditingButton { "Layout" }; // lit under Layout editing
-    juce::TextButton openButton { "Open..." };  // only in the empty view, before a Source is loaded
+    // Only in the empty views: New and Open without a Project, Add Source in an empty Project.
+    juce::TextButton newProjectButton { "New Project..." };
+    juce::TextButton openProjectButton { "Open Project..." };
+    juce::TextButton addSourceButton { "Add Source..." };
     juce::String elapsedAndTotal;
     bool isDraggingFileOver = false;
-    bool isConfirmingReplace = false;
+    bool isAskingToSave = false;
     bool layoutEditing = false; // off at every launch: not a Preference
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MainComponent)

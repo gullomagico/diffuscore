@@ -1,8 +1,6 @@
 #pragma once
 
-#include "AmplitudeScale.h"
 #include "Follow.h"
-#include "FrequencyScale.h"
 #include "Layout.h"
 #include "Overview.h"
 
@@ -27,26 +25,21 @@ struct Preferences
     /** Follow in Editor mode: page turn by default. Performance mode gets its own when it exists. */
     FollowPreferences editor;
 
-    /** How the Waveform maps amplitude to height, in both modes so the Score looks the same in rehearsal and in concert. */
-    AmplitudeScale amplitudeScale = AmplitudeScale::linear;
-
-    /** The quietest level the Waveform shows with the Decibel Amplitude scale. */
-    DecibelFloor decibelFloor = DecibelFloor::minus60;
-
-    /** How the Spectrogram maps frequency to height, in both modes so the Score looks the same in rehearsal and in concert. */
-    FrequencyScale frequencyScale = FrequencyScale::mel;
-
     /** What the Overview is drawn from, in both modes so the Score looks the same in rehearsal and in concert.
-        Not part of the Layout, so resetting the Layout leaves it as it is. */
+        Not part of the Layout: no Sign is placed over it (ADR-0010). */
     OverviewDrawnFrom overviewDrawnFrom = OverviewDrawnFrom::spectrogram;
 
-    /** The Lanes and their Layers, in both modes so the Score looks the same in rehearsal and in concert (ADR-0008). */
-    Layout layout = Layout::getDefault();
+    /** The Layout a new Score starts from, as a copy it then changes on its own (ADR-0010): by factory default,
+        Layout::getDefault(). */
+    Layout defaultLayout = Layout::getDefault();
 };
 
-/** Reads the Preferences from the app's settings, using the default for any that is missing or not valid. */
+/** Reads the Preferences from the app's settings, using the default for any that is missing or not valid.
+    Settings written before the Layout belonged to the Score (ADR-0010) have no default Layout: the Layout and scales
+    they hold become it, so the first new Score looks as the performer's screen did. */
 Preferences readPreferences (const juce::PropertySet& settings);
 
-/** Writes the Preferences to the app's settings; save them afterwards. */
+/** Writes the Preferences to the app's settings, dropping the Layout and scales of earlier versions; save them
+    afterwards. */
 void writePreferences (const Preferences& preferences, juce::PropertySet& settings);
 } // namespace diffuscore

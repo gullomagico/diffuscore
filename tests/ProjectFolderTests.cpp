@@ -1,0 +1,300 @@
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_string.hpp>
+
+#include <ProjectFolder.h>
+
+using namespace diffuscore;
+using Catch::Matchers::ContainsSubstring;
+
+namespace
+{
+/** A new, empty folder for one test, deleted with it. */
+struct TestFolder
+{
+    TestFolder() { REQUIRE (folder.createDirectory()); }
+    ~TestFolder() { folder.deleteRecursively(); }
+
+    const juce::File folder = juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("diffuscore-test", "");
+};
+
+/** A file of these bytes, standing in for an original audio file: copies must keep its bytes as they are. */
+juce::File writeOriginal (const juce::File& file, const juce::MemoryBlock& bytes)
+{
+    REQUIRE (file.getParentDirectory().createDirectory());
+    REQUIRE (file.replaceWithData (bytes.getData(), bytes.getSize()));
+    return file;
+}
+
+juce::MemoryBlock someBytes (size_t size)
+{
+    juce::MemoryBlock bytes (size);
+
+    for (size_t i = 0; i < size; ++i)
+        bytes[i] = (char) ((i * 7919 + 13) & 0xff);
+
+    return bytes;
+}
+
+juce::MemoryBlock readBytes (const juce::File& file)
+{
+    juce::MemoryBlock bytes;
+    REQUIRE (file.loadFileAsData (bytes));
+    return bytes;
+}
+
+Project createIn (const juce::File& folder)
+{
+    auto result = createProject (folder);
+    REQUIRE (result.project.has_value());
+    return *result.project;
+}
+
+/** A Project holding a copy of piece.wav, with a Score on it, saved. */
+Project makeSavedProject (const juce::File& folder, const juce::File& original)
+{
+    auto project = createIn (folder);
+    const auto copy = copySourceIntoProject (original, project);
+    REQUIRE (copy.copy.existsAsFile());
+    project = withSourceAdded (project, { copy.copy.getFileName(), { 2, 1000, 48000.0 } },
+                               Layout::getDefault().withFrequencyScale (FrequencyScale::linear));
+    REQUIRE (writeProject (project).wasOk());
+    return project;
+}
+} // namespace
+
+TEST_CASE ("A new Project is a folder of its name holding an empty project file of the same name", "[project]")
+{
+    TestFolder test;
+    const auto project = createIn (test.folder.getChildFile ("My Piece"));
+
+    CHECK (project.getName() == "My Piece");
+    CHECK (project.file == test.folder.getChildFile ("My Piece").getChildFile ("My Piece.diffuscore"));
+    CHECK (project.file.existsAsFile());
+    CHECK (project.sources.empty());
+    CHECK (project.scores.empty());
+
+    const auto reopened = readProject (project.file);
+    REQUIRE (reopened.project.has_value());
+    CHECK (*reopened.project == project);
+}
+
+TEST_CASE ("A new Project is refused where something of its name already is", "[project]")
+{
+    TestFolder test;
+    const auto existing = test.folder.getChildFile ("My Piece");
+    REQUIRE (existing.createDirectory());
+
+    const auto result = createProject (existing);
+    CHECK_FALSE (result.project.has_value());
+    CHECK_THAT (result.refusal.toStdString(), ContainsSubstring ("already exists"));
+}
+
+TEST_CASE ("A Source added to a Project is a byte-for-byte copy of the original file, under its name, in Sources", "[project]")
+{
+    TestFolder test;
+    const auto bytes = someBytes (3 * 1024 * 1024 + 17); // more than one chunk
+    const auto original = writeOriginal (test.folder.getChildFile ("elsewhere").getChildFile ("piece.flac"), bytes);
+    const auto project = createIn (test.folder.getChildFile ("My Piece"));
+
+    auto progressReports = 0;
+    const auto result = copySourceIntoProject (original, project, [&] (double) { ++progressReports; return true; });
+
+    CHECK (result.refusal.isEmpty());
+    CHECK (result.copy == test.folder.getChildFile ("My Piece/Sources/piece.flac"));
+    CHECK (readBytes (result.copy) == bytes);
+    CHECK (original.existsAsFile());
+    CHECK (progressReports > 0);
+}
+
+TEST_CASE ("A Source whose name is taken in Sources gets a suffix, leaving the file there as it was", "[project]")
+{
+    TestFolder test;
+    const auto project = createIn (test.folder.getChildFile ("My Piece"));
+    const auto first = writeOriginal (test.folder.getChildFile ("a/piece.wav"), someBytes (10));
+    const auto second = writeOriginal (test.folder.getChildFile ("b/piece.wav"), someBytes (20));
+
+    const auto firstCopy = copySourceIntoProject (first, project);
+    const auto secondCopy = copySourceIntoProject (second, project);
+
+    CHECK (firstCopy.copy.getFileName() == "piece.wav");
+    CHECK (secondCopy.copy.getFileName() == "piece (2).wav");
+    CHECK (readBytes (firstCopy.copy) == someBytes (10));
+    CHECK (readBytes (secondCopy.copy) == someBytes (20));
+}
+
+TEST_CASE ("A copy of a Source stopped while under way leaves nothing behind", "[project]")
+{
+    TestFolder test;
+    const auto project = createIn (test.folder.getChildFile ("My Piece"));
+    const auto original = writeOriginal (test.folder.getChildFile ("piece.wav"), someBytes (3 * 1024 * 1024));
+
+    const auto result = copySourceIntoProject (original, project, [] (double) { return false; });
+
+    CHECK (result.cancelled);
+    CHECK_FALSE (test.folder.getChildFile ("My Piece/Sources/piece.wav").exists());
+}
+
+TEST_CASE ("A missing original file is refused with a message", "[project]")
+{
+    TestFolder test;
+    const auto project = createIn (test.folder.getChildFile ("My Piece"));
+    const auto result = copySourceIntoProject (test.folder.getChildFile ("gone.wav"), project);
+
+    CHECK_FALSE (result.copy.exists());
+    CHECK (result.refusal.isNotEmpty());
+}
+
+TEST_CASE ("A Project opens from its folder or from its project file", "[project]")
+{
+    TestFolder test;
+    const auto original = writeOriginal (test.folder.getChildFile ("piece.wav"), someBytes (100));
+    const auto saved = makeSavedProject (test.folder.getChildFile ("My Piece"), original);
+
+    for (const auto& place : { saved.getFolder(), saved.file })
+    {
+        CAPTURE (place.getFullPathName());
+        const auto result = readProject (place);
+        REQUIRE (result.project.has_value());
+        CHECK (*result.project == saved);
+    }
+}
+
+TEST_CASE ("A folder without a project file, or a missing one, is refused with a message", "[project]")
+{
+    TestFolder test;
+
+    for (const auto& place : { test.folder, test.folder.getChildFile ("nothing here") })
+    {
+        const auto result = readProject (place);
+        CHECK_FALSE (result.project.has_value());
+        CHECK (result.refusal.isNotEmpty());
+    }
+}
+
+TEST_CASE ("A Project folder copied to another place opens there, on its own copies of its Sources", "[project]")
+{
+    TestFolder test;
+    const auto original = writeOriginal (test.folder.getChildFile ("piece.wav"), someBytes (100));
+    const auto saved = makeSavedProject (test.folder.getChildFile ("here/My Piece"), original);
+
+    const auto moved = test.folder.getChildFile ("there/My Piece");
+    REQUIRE (moved.getParentDirectory().createDirectory());
+    REQUIRE (saved.getFolder().moveFileTo (moved));
+
+    const auto result = readProject (moved);
+    REQUIRE (result.project.has_value());
+    REQUIRE (result.project->sources.size() == 1);
+    CHECK (result.project->getSourceFile (result.project->sources[0]) == moved.getChildFile ("Sources/piece.wav"));
+    CHECK (result.project->getSourceFile (result.project->sources[0]).existsAsFile());
+    CHECK (result.project->scores == saved.scores);
+}
+
+TEST_CASE ("A project file of a newer format version is refused, and left as it was", "[project]")
+{
+    TestFolder test;
+    const auto file = test.folder.getChildFile ("My Piece.diffuscore");
+    const juce::String text = R"(<DiffuScoreProject formatVersion="2"><Future/></DiffuScoreProject>)";
+    REQUIRE (file.replaceWithText (text));
+
+    const auto result = readProject (file);
+    CHECK_FALSE (result.project.has_value());
+    CHECK_THAT (result.refusal.toStdString(), ContainsSubstring ("newer version of DiffuScore"));
+    CHECK (file.loadFileAsString() == text);
+}
+
+TEST_CASE ("Save Project As copies the whole folder, Sources included, under the new name, saving the Project's changes in the copy only", "[project]")
+{
+    TestFolder test;
+    const auto bytes = someBytes (2000);
+    const auto original = writeOriginal (test.folder.getChildFile ("piece.wav"), bytes);
+    const auto saved = makeSavedProject (test.folder.getChildFile ("My Piece"), original);
+
+    auto changed = saved;
+    changed.scores[0].layout = changed.scores[0].layout.withAmplitudeScale (AmplitudeScale::decibel);
+
+    const auto copyFolder = test.folder.getChildFile ("elsewhere/My Copy");
+    REQUIRE (copyFolder.getParentDirectory().createDirectory());
+    const auto result = saveProjectAs (changed, copyFolder);
+
+    REQUIRE (result.project.has_value());
+    CHECK (result.project->getName() == "My Copy");
+    CHECK (result.project->file == copyFolder.getChildFile ("My Copy.diffuscore"));
+    CHECK_FALSE (copyFolder.getChildFile ("My Piece.diffuscore").exists());
+    CHECK (readBytes (copyFolder.getChildFile ("Sources/piece.wav")) == bytes);
+
+    const auto copy = readProject (copyFolder);
+    REQUIRE (copy.project.has_value());
+    CHECK (copy.project->scores == changed.scores);
+    CHECK (copy.project->sources == changed.sources);
+
+    const auto originalProject = readProject (saved.getFolder());
+    REQUIRE (originalProject.project.has_value());
+    CHECK (*originalProject.project == saved);
+}
+
+TEST_CASE ("Save Project As is refused where something of the new name already is, or inside the Project itself", "[project]")
+{
+    TestFolder test;
+    const auto original = writeOriginal (test.folder.getChildFile ("piece.wav"), someBytes (10));
+    const auto saved = makeSavedProject (test.folder.getChildFile ("My Piece"), original);
+
+    const auto taken = test.folder.getChildFile ("Taken");
+    REQUIRE (taken.createDirectory());
+
+    for (const auto& place : { taken, saved.getFolder(), saved.getFolder().getChildFile ("Inside") })
+    {
+        CAPTURE (place.getFullPathName());
+        const auto result = saveProjectAs (saved, place);
+        CHECK_FALSE (result.project.has_value());
+        CHECK (result.refusal.isNotEmpty());
+    }
+
+    CHECK_FALSE (saved.getFolder().getChildFile ("Inside").exists());
+}
+
+TEST_CASE ("A Source added to a Project brings a Score on it, named after it, with the Layout given", "[project]")
+{
+    Project empty;
+    const auto layout = Layout::getDefault().withAmplitudeScale (AmplitudeScale::decibel);
+    const auto project = withSourceAdded (empty, { "piece (2).wav", { 1, 10, 44100.0 } }, layout);
+
+    REQUIRE (project.sources.size() == 1);
+    CHECK (project.sources[0] == ProjectSource { "piece (2).wav", { 1, 10, 44100.0 } });
+    REQUIRE (project.scores.size() == 1);
+    CHECK (project.scores[0] == Score { "piece (2)", "piece (2).wav", layout });
+}
+
+TEST_CASE ("A replacement for a missing Source takes its place under every Score built on it, which keeps its Layout", "[project]")
+{
+    const auto layout = Layout::getDefault().withAmplitudeScale (AmplitudeScale::decibel);
+    const auto project = withSourceAdded ({}, { "piece.wav", { 2, 10, 48000.0 } }, layout);
+    const auto replaced = withSourceReplaced (project, "piece.wav", { "piece (2).flac", { 2, 12, 44100.0 } });
+
+    REQUIRE (replaced.sources.size() == 1);
+    CHECK (replaced.sources[0] == ProjectSource { "piece (2).flac", { 2, 12, 44100.0 } });
+    REQUIRE (replaced.scores.size() == 1);
+    CHECK (replaced.scores[0].sourceFileName == "piece (2).flac");
+    CHECK (replaced.scores[0].layout == layout);
+}
+
+TEST_CASE ("A replacement Source that differs from the one recorded is described: its Channels, sample rate and length", "[project]")
+{
+    const SourceFormat recorded { 2, 480000, 48000.0 };
+
+    CHECK_FALSE (describeSourceMismatch (recorded, recorded).has_value());
+    CHECK_FALSE (describeSourceMismatch ({}, { 1, 10, 44100.0 }).has_value()); // nothing recorded to compare with
+
+    const auto channels = describeSourceMismatch (recorded, { 1, 480000, 48000.0 });
+    REQUIRE (channels.has_value());
+    CHECK_THAT (channels->toStdString(), ContainsSubstring ("Mono"));
+    CHECK_THAT (channels->toStdString(), ContainsSubstring ("Stereo"));
+
+    const auto rate = describeSourceMismatch (recorded, { 2, 480000, 44100.0 });
+    REQUIRE (rate.has_value());
+    CHECK_THAT (rate->toStdString(), ContainsSubstring ("44100 Hz"));
+    CHECK_THAT (rate->toStdString(), ContainsSubstring ("48000 Hz"));
+
+    const auto length = describeSourceMismatch (recorded, { 2, 960000, 48000.0 });
+    REQUIRE (length.has_value());
+    CHECK_THAT (length->toStdString(), ContainsSubstring ("length"));
+}

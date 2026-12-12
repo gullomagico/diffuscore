@@ -1,7 +1,8 @@
 #include "MainComponent.h"
 
 #include "PreferencesComponent.h"
-#include "SourceLoadingWindow.h"
+
+#include <AvailableMemory.h>
 
 #include <juce_audio_utils/juce_audio_utils.h>
 
@@ -16,7 +17,7 @@ constexpr int transportButtonWidth = 64;
 constexpr int elapsedTimeWidth = 120;
 constexpr double zoomPerKeyPress = 2.0;
 constexpr int emptyViewHeadlineHeight = 32;
-constexpr int emptyViewButtonWidth = 120;
+constexpr int emptyViewButtonWidth = 140;
 constexpr int emptyViewButtonHeight = 32;
 constexpr int emptyViewLineHeight = 22;
 constexpr int emptyViewGap = 16;
@@ -27,7 +28,8 @@ constexpr float emptyViewFormatsFontSize = 13.0f;
 constexpr float emptyViewHintAlpha = 0.7f;
 constexpr float emptyViewFormatsAlpha = 0.45f; // faint: a detail, not part of the invitation
 
-/** The empty view's parts, centred in the window: headline, Open button, then the hint and the formats lines. */
+/** The empty view's parts, centred in the window: headline, one button or two side by side, then the hint and the
+    formats lines. */
 struct EmptyViewLayout
 {
     explicit EmptyViewLayout (juce::Rectangle<int> area)
@@ -37,13 +39,17 @@ struct EmptyViewLayout
 
         headline = column.removeFromTop (emptyViewHeadlineHeight);
         column.removeFromTop (emptyViewGap);
-        button = column.removeFromTop (emptyViewButtonHeight).withSizeKeepingCentre (emptyViewButtonWidth, emptyViewButtonHeight);
+        auto buttons = column.removeFromTop (emptyViewButtonHeight);
+        button = buttons.withSizeKeepingCentre (emptyViewButtonWidth, emptyViewButtonHeight);
+        auto pair = buttons.withSizeKeepingCentre (2 * emptyViewButtonWidth + emptyViewGap, emptyViewButtonHeight);
+        firstOfTwo = pair.removeFromLeft (emptyViewButtonWidth);
+        secondOfTwo = pair.removeFromRight (emptyViewButtonWidth);
         column.removeFromTop (emptyViewGap);
         hint = column.removeFromTop (emptyViewLineHeight);
         formats = column.removeFromTop (emptyViewLineHeight);
     }
 
-    juce::Rectangle<int> headline, button, hint, formats;
+    juce::Rectangle<int> headline, button, firstOfTwo, secondOfTwo, hint, formats;
 };
 
 /** Whole seconds, truncated, so the elapsed time reaches the total exactly at the end. */
@@ -110,7 +116,7 @@ MainComponent::MainComponent (juce::ApplicationCommandManager& commandManager)
         overview.setVisibleRange (lanesView.getVisibleRange());
     };
     lanesView.onSeek = [this] (double seconds) { seekToTime (seconds); };
-    lanesView.onLayoutChanged = [this] (const Layout& layout) { layoutChanged (layout); };
+    lanesView.onLayoutChanged = [this] (const Layout& layout) { setScoreLayout (layout); };
     lanesView.setLayoutEditable (isLayoutEditable());
     lanesView.onCanZoomChanged = [this] { commands.commandStatusChanged(); };
     lanesView.onFollowingChanged = [this] { commands.commandStatusChanged(); }; // updates the Follow button and menu tick
@@ -123,9 +129,12 @@ MainComponent::MainComponent (juce::ApplicationCommandManager& commandManager)
         addAndMakeVisible (button);
     }
 
-    openButton.setWantsKeyboardFocus (false);
-    openButton.setCommandToTrigger (&commands, openFile, false);
-    addChildComponent (openButton);
+    for (auto [button, command] : { std::pair { &newProjectButton, newProject }, { &openProjectButton, openProject }, { &addSourceButton, addSource } })
+    {
+        button->setWantsKeyboardFocus (false);
+        button->setCommandToTrigger (&commands, command, false);
+        addChildComponent (button);
+    }
 
     playPauseButton.setCommandToTrigger (&commands, playPause, true);
     stopButton.setCommandToTrigger (&commands, stopPlayback, true);
@@ -134,6 +143,7 @@ MainComponent::MainComponent (juce::ApplicationCommandManager& commandManager)
 
     settings.setStorageParameters (settingsFileOptions());
     preferences = readPreferences (*settings.getUserSettings());
+    savePreferences(); // at once, so the Layout of an earlier version becomes the default Layout for good
     applyPreferences();
     initialiseAudioDevice();
     updateEmptyView();
@@ -216,21 +226,16 @@ void MainComponent::showPreferences()
 
 void MainComponent::applyPreferences()
 {
-    // Editor mode is the only mode so far; the Amplitude scale, the Frequency scale, the Layout and the Overview's analysis
-    // are shared by both.
+    // Editor mode is the only mode so far; the Overview's analysis is shared by both. The Layout is the Score's.
     lanesView.setFollowStyle (preferences.editor.style, preferences.editor.playheadFraction);
-    lanesView.setAmplitudeScale (preferences.amplitudeScale, preferences.decibelFloor);
-    lanesView.setFrequencyScale (preferences.frequencyScale);
-    lanesView.setLayout (preferences.layout);
     overview.setDrawnFrom (preferences.overviewDrawnFrom);
-    overview.setAmplitudeScale (preferences.amplitudeScale, preferences.decibelFloor);
-    overview.setFrequencyScale (preferences.frequencyScale);
+    applyScoreLayout();
 }
 
 bool MainComponent::isLayoutEditable() const noexcept
 {
     // Under the Layout editing toggle of Editor mode, the only mode so far; Performance mode will lock the Layout
-    // whatever the toggle says (ADR-0008).
+    // whatever the toggle says (ADR-0010).
     return layoutEditing;
 }
 
@@ -241,14 +246,37 @@ void MainComponent::setLayoutEditing (bool shouldEdit)
     commands.commandStatusChanged(); // updates the button and the menu tick
 }
 
-void MainComponent::layoutChanged (const Layout& layout)
+void MainComponent::applyScoreLayout()
 {
-    preferences.layout = layout;
-    savePreferences();
+    const auto& layout = getScore() != nullptr ? getScore()->layout : preferences.defaultLayout;
+    lanesView.setLayout (layout);
+    overview.setAmplitudeScale (layout.getAmplitudeScale(), layout.getDecibelFloor());
+    overview.setFrequencyScale (layout.getFrequencyScale());
+}
 
-    if (preferencesWindow != nullptr)
-        if (auto* content = dynamic_cast<PreferencesComponent*> (preferencesWindow->getContentComponent()))
-            content->setLayout (layout);
+void MainComponent::setScoreLayout (const Layout& layout)
+{
+    auto* score = getScore();
+
+    if (score == nullptr || score->layout == layout)
+        return;
+
+    score->layout = layout;
+    applyScoreLayout();
+    projectChanged();
+}
+
+void MainComponent::useLayoutAsDefaultForNewScores()
+{
+    if (const auto* score = getScore())
+    {
+        preferences.defaultLayout = score->layout;
+        savePreferences();
+
+        if (preferencesWindow != nullptr)
+            if (auto* content = dynamic_cast<PreferencesComponent*> (preferencesWindow->getContentComponent()))
+                content->setDefaultLayout (preferences.defaultLayout);
+    }
 }
 
 void MainComponent::savePreferences()
@@ -383,26 +411,43 @@ void MainComponent::paint (juce::Graphics& g)
     g.fillAll (lf.findColour (juce::ResizableWindow::backgroundColourId));
 
     const auto textColour = lf.findColour (juce::Label::textColourId);
+    const auto* score = getScore();
 
-    if (source == nullptr)
+    if (isDraggingFileOver)
     {
-        // The empty view: the whole window invites the performer to open an audio file.
         g.setColour (textColour);
         g.setFont (juce::FontOptions (emptyViewHeadlineFontSize).withStyle ("Bold"));
+        g.drawFittedText ("Drop to open the Project", getLocalBounds().reduced (emptyViewMargin), juce::Justification::centred, 1);
+        return;
+    }
 
-        if (isDraggingFileOver)
+    if (score == nullptr)
+    {
+        // The empty views: without a Project, the whole window invites the performer to create or open one; in an
+        // empty Project, to add its Source.
+        const EmptyViewLayout layout (getLocalBounds());
+        const auto dot = "  " + juce::String::charToString (0x00b7) + "  "; // a middle dot
+        juce::String headline, hint, formats;
+
+        if (! project.has_value())
         {
-            g.drawFittedText ("Drop to open", getLocalBounds().reduced (emptyViewMargin), juce::Justification::centred, 1);
-            return;
+            headline = "Create or open a Project to start";
+            hint = "or drop a Project folder here";
+
+            for (const auto command : { newProject, openProject })
+                if (const auto shortcut = describeShortcut (command); shortcut.isNotEmpty())
+                    hint << dot << shortcut;
+        }
+        else
+        {
+            headline = "\"" + project->getName() + "\" has no Source yet";
+            hint = "Add the audio file of the piece: DiffuScore copies it into the Project";
+            formats = describeSupportedFormats();
         }
 
-        const EmptyViewLayout layout (getLocalBounds());
-        g.drawFittedText ("Open an audio file to start", layout.headline, juce::Justification::centred, 1);
-
-        juce::String hint ("or drop one here");
-
-        if (const auto shortcut = describeOpenFileShortcut(); shortcut.isNotEmpty())
-            hint << "  " << juce::String::charToString (0x00b7) << "  " << shortcut; // a middle dot
+        g.setColour (textColour);
+        g.setFont (juce::FontOptions (emptyViewHeadlineFontSize).withStyle ("Bold"));
+        g.drawFittedText (headline, layout.headline, juce::Justification::centred, 1);
 
         g.setColour (textColour.withAlpha (emptyViewHintAlpha));
         g.setFont (emptyViewHintFontSize);
@@ -410,7 +455,7 @@ void MainComponent::paint (juce::Graphics& g)
 
         g.setColour (textColour.withAlpha (emptyViewFormatsAlpha));
         g.setFont (emptyViewFormatsFontSize);
-        g.drawFittedText (describeSupportedFormats(), layout.formats, juce::Justification::centred, 1);
+        g.drawFittedText (formats, layout.formats, juce::Justification::centred, 1);
         return;
     }
 
@@ -421,12 +466,21 @@ void MainComponent::paint (juce::Graphics& g)
     auto textArea = bottomBar.withLeft (layoutEditingButton.getRight() + 4); // right of the buttons
     const auto timeArea = textArea.removeFromLeft (elapsedTimeWidth);
 
-    auto info = source->fileName
-              + "   |   " + describeSampleRate (source->sampleRate)
-              + "   |   " + describeChannels (source->getNumChannels());
+    juce::String info;
 
-    if (playbackRefusal.has_value())
-        info += "   |   Playback unavailable: " + *playbackRefusal;
+    if (source != nullptr)
+    {
+        info = source->fileName
+             + "   |   " + describeSampleRate (source->sampleRate)
+             + "   |   " + describeChannels (source->getNumChannels());
+
+        if (playbackRefusal.has_value())
+            info += "   |   Playback unavailable: " + *playbackRefusal;
+    }
+    else if (! isBusy())
+    {
+        info = "No Source: \"" + score->sourceFileName + "\" is missing or could not be opened. File > Locate Source... replaces it.";
+    }
 
     g.setColour (textColour);
     g.setFont (juce::FontOptions (14.0f).withStyle ("Bold"));
@@ -437,20 +491,22 @@ void MainComponent::paint (juce::Graphics& g)
 
 void MainComponent::updateEmptyView()
 {
-    const auto isEmpty = source == nullptr;
+    const auto hasScore = getScore() != nullptr;
 
-    const std::initializer_list<juce::Component*> sourceViews { &overview, &timeRuler, &lanesView, &playPauseButton, &stopButton, &followButton, &layoutEditingButton };
+    const std::initializer_list<juce::Component*> scoreViews { &overview, &timeRuler, &lanesView, &playPauseButton, &stopButton, &followButton, &layoutEditingButton };
 
-    for (auto* view : sourceViews)
-        view->setVisible (! isEmpty);
+    for (auto* view : scoreViews)
+        view->setVisible (hasScore && ! isDraggingFileOver);
 
-    openButton.setVisible (isEmpty && ! isDraggingFileOver);
+    newProjectButton.setVisible (! project.has_value() && ! isDraggingFileOver);
+    openProjectButton.setVisible (! project.has_value() && ! isDraggingFileOver);
+    addSourceButton.setVisible (project.has_value() && ! hasScore && ! isDraggingFileOver);
     repaint();
 }
 
-juce::String MainComponent::describeOpenFileShortcut() const
+juce::String MainComponent::describeShortcut (juce::CommandID commandID) const
 {
-    const auto keys = commands.getKeyMappings()->getKeyPressesAssignedToCommand (openFile);
+    const auto keys = commands.getKeyMappings()->getKeyPressesAssignedToCommand (commandID);
 
     if (keys.isEmpty())
         return {};
@@ -482,7 +538,10 @@ void MainComponent::paintOverChildren (juce::Graphics& g)
 
 void MainComponent::resized()
 {
-    openButton.setBounds (EmptyViewLayout (getLocalBounds()).button);
+    const EmptyViewLayout emptyView (getLocalBounds());
+    newProjectButton.setBounds (emptyView.firstOfTwo);
+    openProjectButton.setBounds (emptyView.secondOfTwo);
+    addSourceButton.setBounds (emptyView.button);
 
     auto area = getLocalBounds();
     auto bottomBar = area.removeFromBottom (bottomBarHeight).reduced (4, 2);
@@ -503,16 +562,59 @@ juce::ApplicationCommandTarget* MainComponent::getNextCommandTarget()
 
 void MainComponent::getAllCommands (juce::Array<juce::CommandID>& ids)
 {
-    ids.addArray ({ openFile, audioSettings, openPreferences, playPause, stopPlayback, zoomIn, zoomOut, zoomOutToWholeSource, toggleFollow, toggleLayoutEditing });
+    ids.addArray ({ newProject, openProject, saveProject, saveProjectAs, closeProject, addSource, locateSource, audioSettings, openPreferences,
+                    playPause, stopPlayback, zoomIn, zoomOut, zoomOutToWholeSource, toggleFollow, toggleLayoutEditing, useLayoutAsDefault,
+                    amplitudeScaleLinear, amplitudeScaleDecibel, frequencyScaleMel, frequencyScaleLinear });
+
+    for (int i = 0; i < (int) std::size (allDecibelFloors); ++i)
+        ids.add (decibelFloorFirst + i);
 }
 
 void MainComponent::getCommandInfo (juce::CommandID commandID, juce::ApplicationCommandInfo& result)
 {
-    if (commandID == openFile)
+    const auto* score = getScore();
+    // The scales act on the open Score, in Editor mode only: the only mode so far.
+    const auto* layout = score != nullptr ? &score->layout : nullptr;
+
+    if (commandID == newProject)
     {
-        result.setInfo ("Open...", "Opens an audio file as the Source", "File", 0);
+        result.setInfo ("New Project...", "Creates a Project folder and adds the audio file of the piece to it", "File", 0);
+        result.addDefaultKeypress ('n', juce::ModifierKeys::commandModifier);
+        result.setActive (! isBusy());
+    }
+    else if (commandID == openProject)
+    {
+        result.setInfo ("Open Project...", "Opens a Project from its folder or its project file", "File", 0);
         result.addDefaultKeypress ('o', juce::ModifierKeys::commandModifier);
-        result.setActive (! isLoading());
+        result.setActive (! isBusy());
+    }
+    else if (commandID == saveProject)
+    {
+        result.setInfo ("Save", "Saves the changes to the Project", "File", 0);
+        result.addDefaultKeypress ('s', juce::ModifierKeys::commandModifier);
+        result.setActive (project.has_value() && ! isBusy());
+    }
+    else if (commandID == saveProjectAs)
+    {
+        result.setInfo ("Save Project As...", "Copies the whole Project folder, Sources included, to a new name and place, and carries on in the copy", "File", 0);
+        result.addDefaultKeypress ('s', juce::ModifierKeys::commandModifier | juce::ModifierKeys::shiftModifier);
+        result.setActive (project.has_value() && ! isBusy());
+    }
+    else if (commandID == closeProject)
+    {
+        result.setInfo ("Close Project", "Closes the Project", "File", 0);
+        result.addDefaultKeypress ('w', juce::ModifierKeys::commandModifier);
+        result.setActive (project.has_value() && ! isBusy());
+    }
+    else if (commandID == addSource)
+    {
+        result.setInfo ("Add Source...", "Copies the audio file of the piece into the empty Project", "File", 0);
+        result.setActive (project.has_value() && score == nullptr && ! isBusy());
+    }
+    else if (commandID == locateSource)
+    {
+        result.setInfo ("Locate Source...", "Copies a replacement for the Score's missing Source into the Project", "File", 0);
+        result.setActive (score != nullptr && source == nullptr && ! isBusy());
     }
     else if (commandID == audioSettings)
     {
@@ -569,16 +671,66 @@ void MainComponent::getCommandInfo (juce::CommandID commandID, juce::Application
         result.setInfo ("Layout Editing", "Shows the controls to rearrange the Lanes on the Sheet", "View", 0);
         result.addDefaultKeypress ('l', juce::ModifierKeys::noModifiers);
         result.setTicked (layoutEditing);
-        result.setActive (source != nullptr); // the Lanes, and the button, show only with a Source
+        result.setActive (score != nullptr); // the Lanes, and the button, show only with a Score
+    }
+    else if (commandID == useLayoutAsDefault)
+    {
+        result.setInfo ("Use this Layout as Default for New Scores", "New Scores start from a copy of this Score's Layout", "View", 0);
+        result.setActive (score != nullptr);
+    }
+    else if (commandID == amplitudeScaleLinear || commandID == amplitudeScaleDecibel)
+    {
+        const auto scale = commandID == amplitudeScaleDecibel ? AmplitudeScale::decibel : AmplitudeScale::linear;
+        result.setInfo (scale == AmplitudeScale::decibel ? "Decibel" : "Linear", "How the Waveform maps amplitude to height in this Score", "View", 0);
+        result.setTicked (layout != nullptr && layout->getAmplitudeScale() == scale);
+        result.setActive (layout != nullptr);
+    }
+    else if (commandID == frequencyScaleMel || commandID == frequencyScaleLinear)
+    {
+        const auto scale = commandID == frequencyScaleLinear ? FrequencyScale::linear : FrequencyScale::mel;
+        result.setInfo (scale == FrequencyScale::linear ? "Linear" : "Mel", "How the Spectrogram maps frequency to height in this Score", "View", 0);
+        result.setTicked (layout != nullptr && layout->getFrequencyScale() == scale);
+        result.setActive (layout != nullptr);
+    }
+    else if (const auto index = commandID - decibelFloorFirst; index >= 0 && index < (int) std::size (allDecibelFloors))
+    {
+        const auto floor = allDecibelFloors[index];
+        result.setInfo (juce::String::fromUTF8 ("\xe2\x88\x92") + juce::String (-static_cast<int> (floor)) + " dBFS",
+                        "The quietest level the Waveform shows in this Score with the Decibel Amplitude scale", "View", 0);
+        result.setTicked (layout != nullptr && layout->getDecibelFloor() == floor);
+        result.setActive (layout != nullptr && layout->getAmplitudeScale() == AmplitudeScale::decibel);
     }
 }
 
 bool MainComponent::perform (const InvocationInfo& info)
 {
+    const auto* score = getScore();
+
     switch (info.commandID)
     {
-        case openFile:
-            chooseFileToOpen();
+        case newProject:
+            chooseNewProject();
+            return true;
+        case openProject:
+            chooseProjectToOpen();
+            return true;
+        case saveProject:
+            if (! isBusy())
+                saveProjectFile();
+            return true;
+        case saveProjectAs:
+            chooseSaveProjectAs();
+            return true;
+        case closeProject:
+            askToSaveChanges ([this] { setProject (std::nullopt); });
+            return true;
+        case addSource:
+            if (project.has_value() && score == nullptr)
+                chooseSourceFile (std::nullopt);
+            return true;
+        case locateSource:
+            if (const auto* missing = getScoreSource(); missing != nullptr && source == nullptr)
+                chooseSourceFile (*missing);
             return true;
         case audioSettings:
             showAudioSettings();
@@ -610,14 +762,52 @@ bool MainComponent::perform (const InvocationInfo& info)
         case toggleLayoutEditing:
             setLayoutEditing (! layoutEditing);
             return true;
+        case useLayoutAsDefault:
+            useLayoutAsDefaultForNewScores();
+            return true;
         default:
-            return false;
+            break;
     }
+
+    if (score == nullptr)
+        return false;
+
+    const auto& layout = score->layout;
+
+    switch (info.commandID)
+    {
+        case amplitudeScaleLinear:
+            setScoreLayout (layout.withAmplitudeScale (AmplitudeScale::linear));
+            return true;
+        case amplitudeScaleDecibel:
+            setScoreLayout (layout.withAmplitudeScale (AmplitudeScale::decibel));
+            return true;
+        case frequencyScaleMel:
+            setScoreLayout (layout.withFrequencyScale (FrequencyScale::mel));
+            return true;
+        case frequencyScaleLinear:
+            setScoreLayout (layout.withFrequencyScale (FrequencyScale::linear));
+            return true;
+        default:
+            break;
+    }
+
+    if (const auto index = info.commandID - decibelFloorFirst; index >= 0 && index < (int) std::size (allDecibelFloors))
+    {
+        setScoreLayout (layout.withDecibelFloor (allDecibelFloors[index]));
+        return true;
+    }
+
+    return false;
 }
 
 bool MainComponent::isInterestedInFileDrag (const juce::StringArray& files)
 {
-    return files.size() == 1 && ! isLoading();
+    if (files.size() != 1 || isBusy())
+        return false;
+
+    const juce::File file (files[0]);
+    return file.isDirectory() || file.hasFileExtension (projectFileExtension);
 }
 
 void MainComponent::fileDragEnter (const juce::StringArray&, int, int)
@@ -636,111 +826,435 @@ void MainComponent::filesDropped (const juce::StringArray& files, int, int)
 {
     isDraggingFileOver = false;
     updateEmptyView();
-    requestOpen (juce::File (files[0]));
+    askToSaveChanges ([this, file = juce::File (files[0])] { openProjectAt (file); });
 }
 
-void MainComponent::chooseFileToOpen()
+juce::String MainComponent::getTitle() const
 {
-    if (isLoading())
-        return;
+    const juce::String app ("DiffuScore");
 
-    fileChooser = std::make_unique<juce::FileChooser> ("Open an audio file", juce::File(), supportedFileWildcard());
-    fileChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
-                              [safeThis = SafePointer (this)] (const juce::FileChooser& chooser)
-                              {
-                                  if (safeThis != nullptr && chooser.getResult() != juce::File())
-                                      safeThis->requestOpen (chooser.getResult());
-                              });
+    if (! project.has_value())
+        return app;
+
+    return project->getName() + (hasUnsavedChanges() ? " *" : "") + juce::String::fromUTF8 (" \xe2\x80\x94 ") + app; // an em dash
 }
 
-void MainComponent::requestOpen (const juce::File& file)
+Score* MainComponent::getScore() noexcept
 {
-    if (isLoading() || isConfirmingReplace)
-        return;
+    return project.has_value() && ! project->scores.empty() ? &project->scores.front() : nullptr;
+}
 
-    if (source == nullptr)
+const Score* MainComponent::getScore() const noexcept
+{
+    return project.has_value() && ! project->scores.empty() ? &project->scores.front() : nullptr;
+}
+
+const ProjectSource* MainComponent::getScoreSource() const
+{
+    const auto* score = getScore();
+    return score != nullptr ? project->findSource (score->sourceFileName) : nullptr;
+}
+
+void MainComponent::projectChanged()
+{
+    if (onTitleChanged != nullptr)
+        onTitleChanged();
+
+    commands.commandStatusChanged();
+    updateEmptyView();
+}
+
+void MainComponent::setProject (std::optional<Project> replacement)
+{
+    setSource (nullptr);
+    project = std::move (replacement);
+    savedProject = project.value_or (Project {});
+    applyScoreLayout();
+    projectChanged();
+}
+
+void MainComponent::setSource (std::unique_ptr<Source> newSource)
+{
+    // Neither the audio callback nor the analysis may touch the old Source once it is destroyed.
+    deviceManager.removeAudioCallback (this);
+    analyses.setSource (nullptr);
+    lanesView.setSource (nullptr);
+    transport.setSource (nullptr);
+    source = std::move (newSource);
+    sourceSampleRate = source != nullptr ? source->sampleRate : 0.0;
+
+    if (source != nullptr)
     {
-        startLoading (file);
+        transport.setSource (source.get());
+        lanesView.setSource (source.get());
+        analyses.setSource (source.get());
+        switchDeviceToSourceRate();
+        startTimerHz (30);
+    }
+    else
+    {
+        stopTimer();
+        elapsedAndTotal.clear();
+    }
+
+    deviceManager.addAudioCallback (this); // after the switch, so audioDeviceAboutToStart() sees the new rate
+    updatePlayability();
+    commands.commandStatusChanged();
+    updateEmptyView();
+}
+
+void MainComponent::askToSaveChanges (std::function<void()> thenContinue)
+{
+    if (isBusy())
+        return;
+
+    if (! hasUnsavedChanges())
+    {
+        thenContinue();
         return;
     }
 
     const auto options = juce::MessageBoxOptions()
                              .withIconType (juce::MessageBoxIconType::QuestionIcon)
-                             .withTitle ("Replace the Source?")
-                             .withMessage ("\"" + source->fileName + "\" is open. Open \"" + file.getFileName() + "\" instead?")
-                             .withButton (juce::MessageBoxButtonOptions ("Open", 1).withPreferredAction())
+                             .withTitle ("Save the changes to \"" + project->getName() + "\"?")
+                             .withMessage ("Your changes to the Score will be lost if you don't save them.")
+                             .withButton (juce::MessageBoxButtonOptions ("Save", 1).withPreferredAction())
+                             .withButton (juce::MessageBoxButtonOptions ("Don't Save", 2))
                              .withButton (juce::MessageBoxButtonOptions ("Cancel", 0).withRole (juce::MessageBoxButtonRole::cancel))
                              .withAssociatedComponent (this);
 
-    isConfirmingReplace = true;
-    juce::AlertWindow::showAsync (options, [safeThis = SafePointer (this), file] (int result)
+    isAskingToSave = true;
+    commands.commandStatusChanged();
+    juce::AlertWindow::showAsync (options, [safeThis = SafePointer (this), thenContinue = std::move (thenContinue)] (int result)
                                   {
                                       if (safeThis == nullptr)
                                           return;
 
-                                      safeThis->isConfirmingReplace = false;
+                                      safeThis->isAskingToSave = false;
+                                      safeThis->commands.commandStatusChanged();
 
-                                      if (result == 1)
-                                          safeThis->startLoading (file);
+                                      if (result == 0 || (result == 1 && ! safeThis->saveProjectFile()))
+                                          return;
+
+                                      thenContinue();
                                   });
 }
 
-void MainComponent::startLoading (const juce::File& file)
+bool MainComponent::saveProjectFile()
 {
-    if (isLoading())
-        return;
+    if (! project.has_value())
+        return false;
 
-    loadingWindow = std::make_unique<SourceLoadingWindow> (file, this, [this, file] (SourceLoadResult result)
-                                                           {
-                                                               loadingFinished (file, std::move (result));
-                                                           });
-    commands.commandStatusChanged();
-    loadingWindow->launchThread();
+    if (const auto written = writeProject (*project); written.failed())
+    {
+        showWarning ("Can't save \"" + project->getName() + "\"", written.getErrorMessage());
+        return false;
+    }
+
+    savedProject = *project;
+    projectChanged();
+    return true;
 }
 
-void MainComponent::loadingFinished (juce::File file, SourceLoadResult result)
+void MainComponent::chooseFile (const juce::String& title, const juce::File& startingPlace, const juce::String& wildcard, int chooserFlags,
+                                std::function<void (const juce::File&)> onChosen)
+{
+    fileChooser = std::make_unique<juce::FileChooser> (title, startingPlace, wildcard);
+    fileChooser->launchAsync (chooserFlags, [safeThis = SafePointer (this), onChosen = std::move (onChosen)] (const juce::FileChooser& chooser)
+                              {
+                                  if (safeThis != nullptr && chooser.getResult() != juce::File() && ! safeThis->isBusy())
+                                      onChosen (chooser.getResult());
+                              });
+}
+
+namespace
+{
+/** The folder of a Project named and placed as chosen in a save dialog, which may have added the extension. */
+juce::File projectFolderFromChoice (const juce::File& chosen)
+{
+    return chosen.hasFileExtension (projectFileExtension) ? chosen.withFileExtension ({}) : chosen;
+}
+
+/** Where to look for a Project's folder by default: the user's documents, or their home folder without one. */
+juce::File getDefaultProjectPlace()
+{
+    const auto documents = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory);
+    return documents.isDirectory() ? documents : juce::File::getSpecialLocation (juce::File::userHomeDirectory);
+}
+} // namespace
+
+void MainComponent::chooseNewProject()
+{
+    askToSaveChanges ([this]
+                      {
+                          chooseFile ("New Project: its name and place", getDefaultProjectPlace(), "*",
+                                      juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles,
+                                      [this] (const juce::File& chosen)
+                                      {
+                                          auto created = createProject (projectFolderFromChoice (chosen));
+
+                                          if (! created.project.has_value())
+                                          {
+                                              showWarning ("Can't create the Project", created.refusal);
+                                              return;
+                                          }
+
+                                          setProject (std::move (created.project));
+                                          chooseSourceFile (std::nullopt);
+                                      });
+                      });
+}
+
+void MainComponent::chooseProjectToOpen()
+{
+    askToSaveChanges ([this]
+                      {
+                          chooseFile ("Open a Project: its folder or its project file", getDefaultProjectPlace(), "*" + projectFileExtension,
+                                      juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles
+                                          | juce::FileBrowserComponent::canSelectDirectories,
+                                      [this] (const juce::File& chosen) { openProjectAt (chosen); });
+                      });
+}
+
+void MainComponent::openProjectAt (const juce::File& folderOrProjectFile)
+{
+    auto result = readProject (folderOrProjectFile);
+
+    if (! result.project.has_value())
+    {
+        showWarning ("Can't open \"" + folderOrProjectFile.getFileName() + "\"", result.refusal);
+        return;
+    }
+
+    setProject (std::move (result.project));
+    startLoadingScoreSource(); // an empty Project shows its invitation to add a Source instead
+}
+
+void MainComponent::chooseSourceFile (std::optional<ProjectSource> replaced)
+{
+    const auto title = replaced.has_value() ? "Locate a replacement for \"" + replaced->fileName + "\""
+                                            : juce::String ("Add the audio file of the piece");
+
+    chooseFile (title, {}, supportedFileWildcard(), juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                [this, replaced] (const juce::File& chosen) { startAddingSource (chosen, replaced); });
+}
+
+void MainComponent::startTask (const juce::String& title, TaskWindow::Task task, TaskWindow::FinishedCallback onFinished)
+{
+    if (isBusy())
+        return;
+
+    taskWindow = std::make_unique<TaskWindow> (title, this, std::move (task), std::move (onFinished));
+    commands.commandStatusChanged();
+    repaint();
+    taskWindow->launchThread();
+}
+
+void MainComponent::startAddingSource (const juce::File& original, std::optional<ProjectSource> replaced)
+{
+    if (! project.has_value())
+        return;
+
+    struct Outcome
+    {
+        SourceCopyResult copy;
+        SourceLoadResult load;
+    };
+
+    auto outcome = std::make_shared<Outcome>();
+
+    startTask ("Adding " + original.getFileName(),
+               [outcome, original, projectToCopyInto = *project] (const TaskWindow::ProgressCallback& onProgress)
+               {
+                   // The copy first, then the copy decoded, so the Source is what the Project holds (ADR-0011).
+                   outcome->copy = copySourceIntoProject (original, projectToCopyInto, [&] (double progress) { return onProgress (0.5 * progress); });
+
+                   if (outcome->copy.copy != juce::File())
+                       outcome->load = loadSourceFile (outcome->copy.copy, availableRamBytes(),
+                                                       [&] (double progress) { return onProgress (0.5 + 0.5 * progress); });
+               },
+               [this, outcome, original, replaced] (bool cancelled)
+               {
+                   sourceAdded (original, std::move (outcome->copy), std::move (outcome->load), cancelled, replaced);
+               });
+}
+
+void MainComponent::sourceAdded (juce::File original, SourceCopyResult copy, SourceLoadResult load, bool cancelled,
+                                 std::optional<ProjectSource> replaced)
 {
     // Deletes the window, and the callback that called us: only use the parameters from here on.
-    loadingWindow = nullptr;
+    taskWindow = nullptr;
+    commands.commandStatusChanged();
+    repaint();
+
+    if (load.source == nullptr || cancelled)
+    {
+        // A copy the Project won't list is not left behind.
+        if (copy.copy != juce::File())
+            copy.copy.deleteFile();
+
+        const auto refusal = copy.refusal.isNotEmpty() ? copy.refusal : load.refusal;
+
+        if (! cancelled && refusal.isNotEmpty())
+            showWarning ("Can't add \"" + original.getFileName() + "\"", refusal);
+
+        return;
+    }
+
+    const ProjectSource added { copy.copy.getFileName(), { load.source->getNumChannels(), load.source->getLengthInFrames(), load.source->sampleRate } };
+    std::optional<juce::String> mismatch;
+
+    const auto addTo = [&] (const Project& to)
+    {
+        return replaced.has_value() ? withSourceReplaced (to, replaced->fileName, added) : withSourceAdded (to, added, preferences.defaultLayout);
+    };
+
+    if (replaced.has_value())
+        mismatch = describeSourceMismatch (replaced->format, added.format);
+
+    // The project file lists the Source at once, so it never holds a copy it doesn't list (ADR-0011); a change to the
+    // Score not yet saved stays unsaved.
+    *project = addTo (*project);
+
+    if (const auto saved = addTo (savedProject); writeProject (saved).wasOk())
+        savedProject = saved;
+    else
+        showWarning ("Can't save \"" + project->getName() + "\"", "The project file could not be written. Save the Project to keep \"" + added.fileName + "\" in it.");
+
+    applyScoreLayout();
+    setSource (std::move (load.source));
+    projectChanged();
+
+    if (mismatch.has_value())
+        showWarning ("\"" + added.fileName + "\" replaces \"" + replaced->fileName + "\"", *mismatch);
+
+    showPlaybackRefusal();
+}
+
+void MainComponent::startLoadingScoreSource()
+{
+    const auto* projectSource = getScoreSource();
+
+    if (projectSource == nullptr)
+        return;
+
+    const auto file = project->getSourceFile (*projectSource);
+
+    if (! file.existsAsFile())
+    {
+        offerToLocateSource();
+        return;
+    }
+
+    auto outcome = std::make_shared<SourceLoadResult>();
+
+    startTask ("Opening " + file.getFileName(),
+               [outcome, file] (const TaskWindow::ProgressCallback& onProgress) { *outcome = loadSourceFile (file, availableRamBytes(), onProgress); },
+               [this, outcome, file] (bool cancelled) { scoreSourceLoaded (file, std::move (*outcome), cancelled); });
+}
+
+void MainComponent::scoreSourceLoaded (juce::File file, SourceLoadResult result, bool cancelled)
+{
+    // Deletes the window, and the callback that called us: only use the parameters from here on.
+    taskWindow = nullptr;
+    commands.commandStatusChanged();
+    repaint();
+
+    if (result.source != nullptr && ! cancelled)
+    {
+        setSource (std::move (result.source));
+        showPlaybackRefusal();
+    }
+    else if (! cancelled && ! result.cancelled)
+    {
+        showWarning ("Can't open \"" + file.getFileName() + "\"", result.refusal);
+    }
+}
+
+void MainComponent::offerToLocateSource()
+{
+    const auto* missing = getScoreSource();
+
+    if (missing == nullptr)
+        return;
+
+    const auto options = juce::MessageBoxOptions()
+                             .withIconType (juce::MessageBoxIconType::WarningIcon)
+                             .withTitle ("\"" + missing->fileName + "\" is missing")
+                             .withMessage ("The Source \"" + missing->fileName + "\" is no longer in the Sources folder of \"" + project->getName()
+                                           + "\". The Score opens without it.\n\nLocate a replacement? It will be copied into the Project.")
+                             .withButton (juce::MessageBoxButtonOptions ("Locate...", 1).withPreferredAction())
+                             .withButton (juce::MessageBoxButtonOptions ("Not Now", 0).withRole (juce::MessageBoxButtonRole::cancel))
+                             .withAssociatedComponent (this);
+
+    juce::AlertWindow::showAsync (options, [safeThis = SafePointer (this), expected = *missing] (int result)
+                                  {
+                                      // Only for the same Source still missing: the Project may have changed meanwhile.
+                                      if (safeThis == nullptr || result != 1 || safeThis->source != nullptr || safeThis->isBusy())
+                                          return;
+
+                                      if (const auto* stillMissing = safeThis->getScoreSource(); stillMissing != nullptr && *stillMissing == expected)
+                                          safeThis->chooseSourceFile (expected);
+                                  });
+}
+
+void MainComponent::chooseSaveProjectAs()
+{
+    if (! project.has_value() || isBusy())
+        return;
+
+    chooseFile ("Save Project As: the copy's name and place", project->getFolder().getParentDirectory(), "*",
+                juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles,
+                [this] (const juce::File& chosen) { startSavingProjectAs (projectFolderFromChoice (chosen)); });
+}
+
+void MainComponent::startSavingProjectAs (const juce::File& newFolder)
+{
+    if (! project.has_value())
+        return;
+
+    auto outcome = std::make_shared<ProjectResult>();
+
+    startTask ("Copying the Project to " + newFolder.getFileName(),
+               [outcome, newFolder, toCopy = *project] (const TaskWindow::ProgressCallback& onProgress)
+               {
+                   *outcome = diffuscore::saveProjectAs (toCopy, newFolder, onProgress);
+               },
+               [this, outcome] (bool) { savedProjectAs (std::move (*outcome)); });
+}
+
+void MainComponent::savedProjectAs (ProjectResult result)
+{
+    // Deletes the window, and the callback that called us: only use the parameters from here on.
+    taskWindow = nullptr;
     commands.commandStatusChanged();
 
-    if (result.source != nullptr)
+    if (result.project.has_value())
     {
-        // Neither the audio callback nor the analysis may touch the old Source once it is destroyed.
-        deviceManager.removeAudioCallback (this);
-        analyses.setSource (nullptr);
-        lanesView.setSource (nullptr);
-        source = std::move (result.source);
-        transport.setSource (source.get());
-        sourceSampleRate = source->sampleRate;
-        lanesView.setSource (source.get());
-        analyses.setSource (source.get());
-
-        switchDeviceToSourceRate();
-        deviceManager.addAudioCallback (this); // after the switch, so audioDeviceAboutToStart() sees the new rate
-        updatePlayability();
-        commands.commandStatusChanged();
-        startTimerHz (30);
-        updateEmptyView();
-
-        if (playbackRefusal.has_value())
-            juce::AlertWindow::showAsync (juce::MessageBoxOptions()
-                                              .withIconType (juce::MessageBoxIconType::WarningIcon)
-                                              .withTitle ("Can't play \"" + source->fileName + "\"")
-                                              .withMessage (*playbackRefusal)
-                                              .withButton ("OK", 0)
-                                              .withAssociatedComponent (this),
-                                          nullptr);
+        // Carries on in the copy: the same Score, and the same Source, now the copy's.
+        project = savedProject = *result.project;
+        projectChanged();
     }
     else if (! result.cancelled)
     {
-        juce::AlertWindow::showAsync (juce::MessageBoxOptions()
-                                          .withIconType (juce::MessageBoxIconType::WarningIcon)
-                                          .withTitle ("Can't open \"" + file.getFileName() + "\"")
-                                          .withMessage (result.refusal)
-                                          .withButton ("OK", 0)
-                                          .withAssociatedComponent (this),
-                                      nullptr);
+        showWarning ("Can't save a copy of the Project", result.refusal);
     }
+}
+
+void MainComponent::showWarning (const juce::String& title, const juce::String& message)
+{
+    juce::AlertWindow::showAsync (juce::MessageBoxOptions()
+                                      .withIconType (juce::MessageBoxIconType::WarningIcon)
+                                      .withTitle (title)
+                                      .withMessage (message)
+                                      .withButton ("OK", 0)
+                                      .withAssociatedComponent (this),
+                                  nullptr);
+}
+
+void MainComponent::showPlaybackRefusal()
+{
+    if (source != nullptr && playbackRefusal.has_value())
+        showWarning ("Can't play \"" + source->fileName + "\"", *playbackRefusal);
 }
 } // namespace diffuscore

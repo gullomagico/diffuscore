@@ -1,5 +1,8 @@
 #pragma once
 
+#include "AmplitudeScale.h"
+#include "FrequencyScale.h"
+
 #include <cstdint>
 #include <functional>
 #include <optional>
@@ -95,14 +98,16 @@ enum class LanePosition
     below
 };
 
-/** The performer's arrangement of the Lanes, top to bottom (ADR-0008). Always valid: see make(). */
+/** A Score's arrangement of its picture of the Source (ADR-0010): the Lanes, top to bottom, and the scales that
+    shape what their Layers draw (the Amplitude scale, Decibel floor and Frequency scale). Always valid: see make(). */
 class Layout
 {
 public:
-    /** A Waveform Lane above a Spectrogram Lane, at 1:3. */
+    /** The factory default: a Waveform Lane above a Spectrogram Lane, at 1:3, with the Linear Amplitude scale, a
+        Decibel floor of −60 dBFS and the Mel Frequency scale. */
     static const Layout& getDefault();
 
-    /** A Layout of these Lanes, top to bottom, or none if they break a rule of every Layout: at least one Lane;
+    /** A Layout of these Lanes, top to bottom, with the default scales, or none if they break a rule of every Layout: at least one Lane;
         at least one Layer, in any Lane; in each Lane, a positive height share and any number of Layers (none leaves
         a blank band), each kind at most once, in any order, each
         inside the Lane with a positive height, an opacity from 0 to 1 and as many colours as its kind has, all
@@ -111,6 +116,24 @@ public:
 
     /** The Lanes, top to bottom. */
     const std::vector<LaneLayout>& getLanes() const noexcept { return lanes; }
+
+    /** How the Waveform maps amplitude to height, in every Layer that shows it. */
+    AmplitudeScale getAmplitudeScale() const noexcept { return amplitudeScale; }
+
+    /** The quietest level the Waveform shows with the Decibel Amplitude scale. */
+    DecibelFloor getDecibelFloor() const noexcept { return decibelFloor; }
+
+    /** How the Spectrogram maps frequency to height, in every Layer that shows it. */
+    FrequencyScale getFrequencyScale() const noexcept { return frequencyScale; }
+
+    /** This Layout with this Amplitude scale, the Lanes unchanged. */
+    Layout withAmplitudeScale (AmplitudeScale scale) const;
+
+    /** This Layout with this Decibel floor, the Lanes unchanged. */
+    Layout withDecibelFloor (DecibelFloor floor) const;
+
+    /** This Layout with this Frequency scale, the Lanes unchanged. */
+    Layout withFrequencyScale (FrequencyScale scale) const;
 
     /** The height of each Lane, top to bottom, when they share this total height (in pixels, not counting the
         dividers) by their height shares. Adds up to the total height exactly. */
@@ -182,10 +205,16 @@ public:
 private:
     explicit Layout (std::vector<LaneLayout> lanesTopToBottom);
 
+    /** This Layout with these Lanes instead, keeping its scales. The Lanes must keep the rules of make(). */
+    Layout withLanes (std::vector<LaneLayout> lanesTopToBottom) const;
+
     /** This Layout after this change to the Layer of this kind in the Lane at laneIndex, or unchanged if there is
         no such Layer. The change must leave the Layer valid. */
     Layout withLayerChanged (size_t laneIndex, LayerKind kind, const std::function<void (LayerLayout&)>& change) const;
 
     std::vector<LaneLayout> lanes;
+    AmplitudeScale amplitudeScale = AmplitudeScale::linear;
+    DecibelFloor decibelFloor = DecibelFloor::minus60;
+    FrequencyScale frequencyScale = FrequencyScale::mel;
 };
 } // namespace diffuscore

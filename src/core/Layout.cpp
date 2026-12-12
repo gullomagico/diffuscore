@@ -137,7 +137,7 @@ const Layout& Layout::getDefault()
 
 std::optional<Layout> Layout::make (std::vector<LaneLayout> lanesTopToBottom)
 {
-    // Never empty, so there is always a Playhead to read and somewhere to click to seek (ADR-0008); a Lane may
+    // Never empty, so there is always a Playhead to read and somewhere to click to seek (ADR-0010); a Lane may
     // hold no Layers, but some Lane holds one.
     const auto hasALayer = std::any_of (lanesTopToBottom.begin(), lanesTopToBottom.end(), [] (const auto& lane) { return ! lane.layers.empty(); });
 
@@ -168,6 +168,34 @@ std::vector<int> Layout::getLaneHeights (int totalHeight) const
     return heights;
 }
 
+Layout Layout::withLanes (std::vector<LaneLayout> lanesTopToBottom) const
+{
+    auto changed = *this;
+    changed.lanes = std::move (lanesTopToBottom);
+    return changed;
+}
+
+Layout Layout::withAmplitudeScale (AmplitudeScale scale) const
+{
+    auto changed = *this;
+    changed.amplitudeScale = scale;
+    return changed;
+}
+
+Layout Layout::withDecibelFloor (DecibelFloor floor) const
+{
+    auto changed = *this;
+    changed.decibelFloor = floor;
+    return changed;
+}
+
+Layout Layout::withFrequencyScale (FrequencyScale scale) const
+{
+    auto changed = *this;
+    changed.frequencyScale = scale;
+    return changed;
+}
+
 Layout Layout::withDividerDragged (int totalHeight, size_t dividerIndex, int distance, int minimumHeight) const
 {
     if (dividerIndex + 1 >= lanes.size())
@@ -194,7 +222,7 @@ Layout Layout::withDividerDragged (int totalHeight, size_t dividerIndex, int dis
     for (size_t i = 0; i < resized.size(); ++i)
         resized[i].heightShare = std::max (1, heights[i]);
 
-    return Layout { std::move (resized) };
+    return withLanes (std::move (resized));
 }
 
 Layout Layout::withLaneAdded (size_t neighbourIndex, LanePosition position, std::optional<LayerKind> layer) const
@@ -224,7 +252,7 @@ Layout Layout::withLaneAdded (size_t neighbourIndex, LanePosition position, std:
         lane.layers.emplace_back (*layer);
 
     added.insert (at, std::move (lane));
-    return Layout { withSmallestShares (std::move (added)) };
+    return withLanes (withSmallestShares (std::move (added)));
 }
 
 Layout Layout::withLaneMovedUp (size_t laneIndex) const
@@ -234,7 +262,7 @@ Layout Layout::withLaneMovedUp (size_t laneIndex) const
 
     auto moved = lanes;
     std::swap (moved[laneIndex - 1], moved[laneIndex]);
-    return Layout { std::move (moved) };
+    return withLanes (std::move (moved));
 }
 
 Layout Layout::withLaneMovedDown (size_t laneIndex) const
@@ -250,7 +278,8 @@ Layout Layout::withLaneRemoved (size_t laneIndex) const
     auto removed = lanes;
     removed.erase (removed.begin() + (std::ptrdiff_t) laneIndex);
     // Unchanged if that leaves no Lane, or no Layer.
-    return make (withSmallestShares (std::move (removed))).value_or (*this);
+    const auto valid = make (withSmallestShares (std::move (removed)));
+    return valid.has_value() ? withLanes (valid->lanes) : *this;
 }
 
 Layout Layout::withLayerAdded (size_t laneIndex, LayerKind kind) const
@@ -260,7 +289,7 @@ Layout Layout::withLayerAdded (size_t laneIndex, LayerKind kind) const
 
     auto added = lanes;
     added[laneIndex].layers.push_back (LayerLayout { kind }); // full height, on top (ADR-0009)
-    return Layout { std::move (added) };
+    return withLanes (std::move (added));
 }
 
 Layout Layout::withLayerRemoved (size_t laneIndex, LayerKind kind) const
@@ -271,8 +300,9 @@ Layout Layout::withLayerRemoved (size_t laneIndex, LayerKind kind) const
     auto removed = lanes;
     auto& layers = removed[laneIndex].layers;
     layers.erase (findLayer (layers, kind));
-    // A Lane may be left empty, but unchanged if that leaves no Layer in the Layout (ADR-0008).
-    return make (std::move (removed)).value_or (*this);
+    // A Lane may be left empty, but unchanged if that leaves no Layer in the Layout (ADR-0010).
+    const auto valid = make (std::move (removed));
+    return valid.has_value() ? withLanes (valid->lanes) : *this;
 }
 
 Layout Layout::withLayerChanged (size_t laneIndex, LayerKind kind, const std::function<void (LayerLayout&)>& change) const
@@ -283,7 +313,7 @@ Layout Layout::withLayerChanged (size_t laneIndex, LayerKind kind, const std::fu
     auto changed = lanes;
     auto& layers = changed[laneIndex].layers;
     change (*findLayer (layers, kind));
-    return Layout { std::move (changed) };
+    return withLanes (std::move (changed));
 }
 
 Layout Layout::withLayerMoved (size_t laneIndex, LayerKind kind, int laneHeight, int distance) const
@@ -323,7 +353,7 @@ Layout Layout::withLayerBroughtForward (size_t laneIndex, LayerKind kind) const
     auto& changedLayers = changed[laneIndex].layers;
     const auto index = std::distance (layers.begin(), found);
     std::swap (changedLayers[(size_t) index], changedLayers[(size_t) index + 1]);
-    return Layout { std::move (changed) };
+    return withLanes (std::move (changed));
 }
 
 Layout Layout::withLayerSentBackward (size_t laneIndex, LayerKind kind) const

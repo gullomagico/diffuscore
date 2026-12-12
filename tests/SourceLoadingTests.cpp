@@ -266,3 +266,18 @@ TEST_CASE ("Decoding reports progress up to completion", "[source]")
     CHECK (std::is_sorted (reported.begin(), reported.end()));
     CHECK_THAT (reported.back(), WithinULP (1.0, 0));
 }
+
+TEST_CASE ("A copy that fits in the free disk space passes the check, even exactly", "[source]")
+{
+    CHECK_FALSE (refusalBeforeCopying (1000, 5000).has_value());
+    CHECK_FALSE (refusalBeforeCopying (5000, 5000).has_value());
+}
+
+TEST_CASE ("A copy that does not fit in the free disk space is refused, stating the file's size and the free space", "[source]")
+{
+    const auto refusal = refusalBeforeCopying (juce::int64 { 3 } << 30, juce::int64 { 1 } << 30);
+    REQUIRE (refusal.has_value());
+    CHECK_THAT (refusal->toStdString(), ContainsSubstring ("Not enough free disk space"));
+    CHECK_THAT (refusal->toStdString(), ContainsSubstring ("3.0 GB"));
+    CHECK_THAT (refusal->toStdString(), ContainsSubstring ("1.0 GB"));
+}
