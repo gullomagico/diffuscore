@@ -8,6 +8,7 @@
 
 #include <Preferences.h>
 #include <ProjectFolder.h>
+#include <RecentProjects.h>
 #include <SourceLoading.h>
 #include <Transport.h>
 
@@ -16,10 +17,11 @@
 
 namespace diffuscore
 {
+class RecentProjectsView;
 /** The content of the main window: holds the open Project (ADR-0011), its Score and the Score's Source.
 
-    Without a Project, it shows only an invitation to create or open one (New Project, Open Project, or a Project
-    folder or project file dropped on it); with an empty Project, an invitation to add its Source. With a Score, it
+    Without a Project, it shows the start screen with New Project, Open Project, Recent Projects, and a drop hint;
+    with an empty Project, an invitation to add its Source. With a Score, it
     shows the Source in Lanes, as the Score's Layout arranges them (ADR-0010), under a time ruler and the Overview,
     following the Playhead (Follow) as the Preferences say, and its details in the bottom bar; a Score whose Source is
     missing shows its Lanes empty, and DiffuScore offers to locate a replacement.
@@ -134,7 +136,9 @@ private:
     juce::String describeElapsedAndTotal() const;
     juce::Rectangle<int> getBottomBarArea() const;
     void updateEmptyView();
-    juce::String describeShortcut (juce::CommandID commandID) const;
+    void recordRecentProject (const juce::File& folder);
+    void removeRecentProject (const juce::File& folder);
+    void persistRecentProjects();
     void showWarning (const juce::String& title, const juce::String& message);
     void showPlaybackRefusal();
 
@@ -181,6 +185,7 @@ private:
     juce::ApplicationCommandManager& commands;
     juce::ApplicationProperties settings;
     Preferences preferences; // as read from settings, then as changed in the Preferences window
+    RecentProjects recentProjects;
     juce::AudioDeviceManager deviceManager;
     std::optional<Project> project;
     Project savedProject;              // the open Project as its project file holds it
@@ -203,6 +208,7 @@ private:
     juce::TextButton newProjectButton { "New Project..." };
     juce::TextButton openProjectButton { "Open Project..." };
     juce::TextButton addSourceButton { "Add Source..." };
+    std::unique_ptr<RecentProjectsView> recentProjectsView;
     juce::String elapsedAndTotal;
     bool isDraggingFileOver = false;
     bool isAskingToSave = false;

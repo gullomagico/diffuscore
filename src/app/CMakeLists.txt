@@ -13,6 +13,7 @@ target_sources(DiffuScore PRIVATE
     MainComponent.cpp
     OverviewView.cpp
     PreferencesComponent.cpp
+    RecentProjectsView.cpp
     SourceAnalyses.cpp
     SpectrogramImage.cpp
     TaskWindow.cpp

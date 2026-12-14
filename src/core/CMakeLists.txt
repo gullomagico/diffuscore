@@ -11,6 +11,7 @@ add_library(diffuscore_core STATIC
     Preferences.cpp
     Project.cpp
     ProjectFolder.cpp
+    RecentProjects.cpp
     SourceLoading.cpp
     Spectrogram.cpp
     TimeRuler.cpp

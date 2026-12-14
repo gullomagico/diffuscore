@@ -1,6 +1,7 @@
 #include "MainComponent.h"
 
 #include "PreferencesComponent.h"
+#include "RecentProjectsView.h"
 
 #include <AvailableMemory.h>
 
@@ -27,9 +28,34 @@ constexpr float emptyViewHintFontSize = 15.0f;
 constexpr float emptyViewFormatsFontSize = 13.0f;
 constexpr float emptyViewHintAlpha = 0.7f;
 constexpr float emptyViewFormatsAlpha = 0.45f; // faint: a detail, not part of the invitation
+const juce::String recentProjectsKey = "recentProjects";
 
-/** The empty view's parts, centred in the window: headline, one button or two side by side, then the hint and the
-    formats lines. */
+struct StartScreenLayout
+{
+    StartScreenLayout (juce::Rectangle<int> bounds, int count)
+    {
+        const auto width = std::min (540, bounds.getWidth() - 2 * emptyViewMargin);
+        const auto fixedHeight = 32 + 18 + 38 + 22 + 22 + 18;
+        const auto available = bounds.getHeight() - 60;
+        const auto recentHeight = std::max (72, std::min (28 + count * 56, available - fixedHeight));
+        const auto height = fixedHeight + recentHeight;
+        auto column = juce::Rectangle<int> (width, height).withCentre (bounds.getCentre());
+        column.setY (std::max (30, column.getY()));
+        heading = column.removeFromTop (32);
+        column.removeFromTop (18);
+        auto buttons = column.removeFromTop (38).withSizeKeepingCentre (360, 38);
+        newButton = buttons.removeFromLeft (170);
+        openButton = buttons.removeFromRight (170);
+        column.removeFromTop (22);
+        recent = column.removeFromTop (recentHeight);
+        column.removeFromTop (18);
+        hint = column.removeFromTop (22);
+    }
+
+    juce::Rectangle<int> heading, newButton, openButton, recent, hint;
+};
+
+/** The empty Project invitation's parts, centred in the window. */
 struct EmptyViewLayout
 {
     explicit EmptyViewLayout (juce::Rectangle<int> area)
@@ -41,15 +67,12 @@ struct EmptyViewLayout
         column.removeFromTop (emptyViewGap);
         auto buttons = column.removeFromTop (emptyViewButtonHeight);
         button = buttons.withSizeKeepingCentre (emptyViewButtonWidth, emptyViewButtonHeight);
-        auto pair = buttons.withSizeKeepingCentre (2 * emptyViewButtonWidth + emptyViewGap, emptyViewButtonHeight);
-        firstOfTwo = pair.removeFromLeft (emptyViewButtonWidth);
-        secondOfTwo = pair.removeFromRight (emptyViewButtonWidth);
         column.removeFromTop (emptyViewGap);
         hint = column.removeFromTop (emptyViewLineHeight);
         formats = column.removeFromTop (emptyViewLineHeight);
     }
 
-    juce::Rectangle<int> headline, button, firstOfTwo, secondOfTwo, hint, formats;
+    juce::Rectangle<int> headline, button, hint, formats;
 };
 
 /** Whole seconds, truncated, so the elapsed time reaches the total exactly at the end. */
@@ -143,6 +166,15 @@ MainComponent::MainComponent (juce::ApplicationCommandManager& commandManager)
 
     settings.setStorageParameters (settingsFileOptions());
     preferences = readPreferences (*settings.getUserSettings());
+    recentProjects = RecentProjects::fromJson (settings.getUserSettings()->getValue (recentProjectsKey));
+    recentProjectsView = std::make_unique<RecentProjectsView>();
+    recentProjectsView->onOpen = [this] (const juce::File& folder)
+    {
+        askToSaveChanges ([this, folder] { openProjectAt (folder); });
+    };
+    recentProjectsView->onRemove = [this] (const juce::File& folder) { removeRecentProject (folder); };
+    recentProjectsView->setProjects (recentProjects);
+    addChildComponent (*recentProjectsView);
     savePreferences(); // at once, so the Layout of an earlier version becomes the default Layout for good
     applyPreferences();
     initialiseAudioDevice();
@@ -423,27 +455,23 @@ void MainComponent::paint (juce::Graphics& g)
 
     if (score == nullptr)
     {
-        // The empty views: without a Project, the whole window invites the performer to create or open one; in an
-        // empty Project, to add its Source.
-        const EmptyViewLayout layout (getLocalBounds());
-        const auto dot = "  " + juce::String::charToString (0x00b7) + "  "; // a middle dot
-        juce::String headline, hint, formats;
-
         if (! project.has_value())
         {
-            headline = "Create or open a Project to start";
-            hint = "or drop a Project folder here";
+            const StartScreenLayout layout (getLocalBounds(), recentProjects.paths().size());
+            g.setColour (textColour);
+            g.setFont (juce::FontOptions (emptyViewHeadlineFontSize).withStyle ("Bold"));
+            g.drawText ("DiffuScore", layout.heading, juce::Justification::centred);
+            g.setColour (textColour.withAlpha (emptyViewHintAlpha));
+            g.setFont (emptyViewHintFontSize);
+            g.drawText ("or drop a Project folder here", layout.hint, juce::Justification::centred);
+            return;
+        }
 
-            for (const auto command : { newProject, openProject })
-                if (const auto shortcut = describeShortcut (command); shortcut.isNotEmpty())
-                    hint << dot << shortcut;
-        }
-        else
-        {
-            headline = "\"" + project->getName() + "\" has no Source yet";
-            hint = "Add the audio file of the piece: DiffuScore copies it into the Project";
-            formats = describeSupportedFormats();
-        }
+        // An empty Project invites the performer to add its Source.
+        const EmptyViewLayout layout (getLocalBounds());
+        const auto headline = "\"" + project->getName() + "\" has no Source yet";
+        const auto hint = "Add the audio file of the piece: DiffuScore copies it into the Project";
+        const auto formats = describeSupportedFormats();
 
         g.setColour (textColour);
         g.setFont (juce::FontOptions (emptyViewHeadlineFontSize).withStyle ("Bold"));
@@ -501,29 +529,8 @@ void MainComponent::updateEmptyView()
     newProjectButton.setVisible (! project.has_value() && ! isDraggingFileOver);
     openProjectButton.setVisible (! project.has_value() && ! isDraggingFileOver);
     addSourceButton.setVisible (project.has_value() && ! hasScore && ! isDraggingFileOver);
+    recentProjectsView->setVisible (! project.has_value() && ! isDraggingFileOver);
     repaint();
-}
-
-juce::String MainComponent::describeShortcut (juce::CommandID commandID) const
-{
-    const auto keys = commands.getKeyMappings()->getKeyPressesAssignedToCommand (commandID);
-
-    if (keys.isEmpty())
-        return {};
-
-   #if JUCE_MAC
-    return keys.getFirst().getTextDescriptionWithIcons(); // e.g. "⌘O"
-   #else
-    // JUCE writes "ctrl + O"; people expect "Ctrl+O".
-    auto parts = juce::StringArray::fromTokens (keys.getFirst().getTextDescription(), "+", {});
-    parts.trim();
-    parts.removeEmptyStrings();
-
-    for (auto& part : parts)
-        part = part.substring (0, 1).toUpperCase() + part.substring (1);
-
-    return parts.joinIntoString ("+");
-   #endif
 }
 
 void MainComponent::paintOverChildren (juce::Graphics& g)
@@ -539,8 +546,10 @@ void MainComponent::paintOverChildren (juce::Graphics& g)
 void MainComponent::resized()
 {
     const EmptyViewLayout emptyView (getLocalBounds());
-    newProjectButton.setBounds (emptyView.firstOfTwo);
-    openProjectButton.setBounds (emptyView.secondOfTwo);
+    const StartScreenLayout startScreen (getLocalBounds(), recentProjects.paths().size());
+    newProjectButton.setBounds (startScreen.newButton);
+    openProjectButton.setBounds (startScreen.openButton);
+    recentProjectsView->setBounds (startScreen.recent);
     addSourceButton.setBounds (emptyView.button);
 
     auto area = getLocalBounds();
@@ -873,6 +882,26 @@ void MainComponent::setProject (std::optional<Project> replacement)
     projectChanged();
 }
 
+void MainComponent::recordRecentProject (const juce::File& folder)
+{
+    recentProjects.record (folder);
+    persistRecentProjects();
+}
+
+void MainComponent::removeRecentProject (const juce::File& folder)
+{
+    recentProjects.remove (folder);
+    persistRecentProjects();
+}
+
+void MainComponent::persistRecentProjects()
+{
+    settings.getUserSettings()->setValue (recentProjectsKey, recentProjects.toJson());
+    settings.saveIfNeeded();
+    recentProjectsView->setProjects (recentProjects);
+    resized();
+}
+
 void MainComponent::setSource (std::unique_ptr<Source> newSource)
 {
     // Neither the audio callback nor the analysis may touch the old Source once it is destroyed.
@@ -1000,6 +1029,7 @@ void MainComponent::chooseNewProject()
                                           }
 
                                           setProject (std::move (created.project));
+                                          recordRecentProject (project->getFolder());
                                           chooseSourceFile (std::nullopt);
                                       });
                       });
@@ -1027,6 +1057,7 @@ void MainComponent::openProjectAt (const juce::File& folderOrProjectFile)
     }
 
     setProject (std::move (result.project));
+    recordRecentProject (project->getFolder());
     startLoadingScoreSource(); // an empty Project shows its invitation to add a Source instead
 }
 
@@ -1233,6 +1264,7 @@ void MainComponent::savedProjectAs (ProjectResult result)
     {
         // Carries on in the copy: the same Score, and the same Source, now the copy's.
         project = savedProject = *result.project;
+        recordRecentProject (project->getFolder());
         projectChanged();
     }
     else if (! result.cancelled)

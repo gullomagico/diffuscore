@@ -8,6 +8,7 @@ add_executable(diffuscore_tests
     PreferencesTests.cpp
     ProjectFolderTests.cpp
     ProjectTests.cpp
+    RecentProjectsTests.cpp
     SourceLoadingTests.cpp
     SpectrogramTests.cpp
     TimeRulerTests.cpp
