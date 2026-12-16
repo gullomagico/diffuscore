@@ -77,7 +77,7 @@ TEST_CASE ("A Project on a mono Source survives being written and read back", "[
 TEST_CASE ("A Project with a point Text Sign preserves its Lane, placement and style in format 2", "[project]")
 {
     auto project = makeProject ({ 2, 1234567, 48000.0 }, makeRichLayout());
-    project.scores.front().textSigns.push_back ({ 2, 10.123456789012345, 0.625, "L < R & fade", 0xffc0ffee, 27 });
+    project.scores.front().textSigns.push_back ({ 2, { 10.123456789012345 }, 0.625, "L < R & fade", 0xffc0ffee, 27 });
 
     CHECK (projectToXml (project)->getIntAttribute ("formatVersion") == 2);
     const auto result = readBack (project);

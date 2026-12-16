@@ -53,6 +53,8 @@ public:
     bool isFollowing() const noexcept { return follow.isOn(); }
     /** Switches Follow on, bringing the Playhead into view at once, or off. */
     void setFollowing (bool shouldFollow);
+    /** Keeps the Visible Range still during a gesture while the Playhead continues to move. */
+    void setFollowSuspended (bool suspended);
     /** Takes effect at once, even during playback. */
     void setFollowStyle (FollowStyle style, double playheadFraction);
 
@@ -68,6 +70,7 @@ private:
 
     std::optional<VisibleRange> visibleRange;
     Follow follow { FollowStyle::pageTurn };
+    bool followSuspended = false;
     bool zoomAvailable = false;
     std::optional<double> playhead;
 };

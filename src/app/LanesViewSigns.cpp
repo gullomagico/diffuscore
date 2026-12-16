@@ -3,6 +3,7 @@
 #include <juce_gui_extra/juce_gui_extra.h>
 
 #include <algorithm>
+#include <cmath>
 
 namespace diffuscore
 {
@@ -11,6 +12,8 @@ namespace
 constexpr int textPadding = 5;
 constexpr int pointRadius = 5;
 constexpr int pointGap = pointRadius + 3;
+constexpr int endHandleSize = 9;
+constexpr int intervalLineHeight = 2;
 
 juce::Font signFont (const TextSign& sign, int laneHeight)
 {
@@ -25,13 +28,30 @@ juce::Rectangle<int> signLabelBounds (const TextSign& sign, const juce::Font& fo
         return {};
 
     const auto preferredWidth = juce::GlyphArrangement::getStringWidthInt (font, sign.text) + 2 * textPadding;
-    const auto height = std::min (area.getHeight(), juce::roundToInt (font.getHeight()) + 4);
-    const auto spaceToRight = area.getRight() - anchor.x - pointGap;
-    const auto spaceToLeft = anchor.x - pointGap - area.getX();
+    const auto fontHeight = juce::roundToInt (font.getHeight());
+    auto height = std::min (area.getHeight(), fontHeight + 4);
+    const auto horizontalGap = sign.timing.endSeconds ? 0 : pointGap;
+    const auto spaceToRight = area.getRight() - anchor.x - horizontalGap;
+    const auto spaceToLeft = anchor.x - horizontalGap - area.getX();
     const auto labelOnLeft = preferredWidth > spaceToRight && spaceToLeft > spaceToRight;
     const auto width = std::clamp (labelOnLeft ? spaceToLeft : spaceToRight, 0, preferredWidth);
-    const auto x = labelOnLeft ? anchor.x - pointGap - width : anchor.x + pointGap;
-    const auto y = std::clamp (anchor.y - height / 2, area.getY(), area.getBottom() - height);
+    const auto x = labelOnLeft ? anchor.x - horizontalGap - width : anchor.x + horizontalGap;
+    auto labelTop = anchor.y - height / 2;
+    if (sign.timing.endSeconds)
+    {
+        const auto above = anchor.y - area.getY();
+        const auto below = area.getBottom() - anchor.y - intervalLineHeight;
+        const auto placeAbove = above >= height + pointGap || above >= below;
+        const auto available = placeAbove ? above : below;
+        if (available >= fontHeight)
+        {
+            height = std::min (height, available);
+            const auto gap = std::min (pointGap, available - height);
+            labelTop = placeAbove ? anchor.y - height - gap : anchor.y + intervalLineHeight + gap;
+        }
+    }
+
+    const auto y = std::clamp (labelTop, area.getY(), area.getBottom() - height);
     return { x, y, width, height };
 }
 
@@ -40,8 +60,8 @@ juce::Rectangle<int> pointBounds (juce::Point<int> anchor)
     return juce::Rectangle<int> (2 * pointRadius + 3, 2 * pointRadius + 3).withCentre (anchor);
 }
 
-void drawTextSign (juce::Graphics& g, Lane& lane, const TextSign& sign, const juce::Font& font,
-                   juce::Point<int> anchor, juce::Rectangle<int> label, bool selected)
+void drawSignLabel (juce::Graphics& g, Lane& lane, const TextSign& sign, const juce::Font& font,
+                    juce::Rectangle<int> label, bool selected)
 {
     if (! label.isEmpty() && g.clipRegionIntersects (label))
     {
@@ -65,21 +85,24 @@ void drawTextSign (juce::Graphics& g, Lane& lane, const TextSign& sign, const ju
         g.setFont (font);
         g.drawText (sign.text, label.reduced (textPadding, 0), juce::Justification::centredLeft, true);
     }
+}
 
-    if (g.clipRegionIntersects (pointBounds (anchor)))
-    {
-        const auto centre = anchor.toFloat();
-        juce::Path diamond;
-        diamond.startNewSubPath (centre.translated (0.0f, -(float) pointRadius));
-        diamond.lineTo (centre.translated ((float) pointRadius, 0.0f));
-        diamond.lineTo (centre.translated (0.0f, (float) pointRadius));
-        diamond.lineTo (centre.translated (-(float) pointRadius, 0.0f));
-        diamond.closeSubPath();
-        g.setColour (juce::Colours::white);
-        g.fillPath (diamond);
-        g.setColour (juce::Colour (0xff202020));
-        g.strokePath (diamond, juce::PathStrokeType (1.5f));
-    }
+void drawDiamond (juce::Graphics& g, juce::Point<int> anchor)
+{
+    if (! g.clipRegionIntersects (pointBounds (anchor)))
+        return;
+
+    const auto centre = anchor.toFloat();
+    juce::Path diamond;
+    diamond.startNewSubPath (centre.translated (0.0f, -(float) pointRadius));
+    diamond.lineTo (centre.translated ((float) pointRadius, 0.0f));
+    diamond.lineTo (centre.translated (0.0f, (float) pointRadius));
+    diamond.lineTo (centre.translated (-(float) pointRadius, 0.0f));
+    diamond.closeSubPath();
+    g.setColour (juce::Colours::white);
+    g.fillPath (diamond);
+    g.setColour (juce::Colour (0xff202020));
+    g.strokePath (diamond, juce::PathStrokeType (1.5f));
 }
 
 class TextSignEditor final : public juce::Component,
@@ -201,6 +224,7 @@ void LanesView::setTextSigns (const std::vector<TextSign>& signs)
     if (textSigns == signs)
         return;
 
+    finishSignDrag (false);
     ++sheetRevision;
     closeTextSignEditor();
     textSigns = signs;
@@ -211,7 +235,9 @@ void LanesView::setTextSigns (const std::vector<TextSign>& signs)
 std::optional<LanesView::SignPlacement> LanesView::signPlacement (const TextSign& sign) const
 {
     const auto& range = lanes.getVisibleRange();
-    if (! range.has_value() || ! range->contains (sign.startSeconds) || sign.laneIndex >= laneList.size())
+    const auto start = sign.timing.startSeconds;
+    const auto end = sign.timing.getEnd();
+    if (! range || end < range->getStart() || start > range->getEnd() || sign.laneIndex >= laneList.size())
         return std::nullopt;
 
     const auto lane = laneList[sign.laneIndex]->getBounds();
@@ -219,10 +245,40 @@ std::optional<LanesView::SignPlacement> LanesView::signPlacement (const TextSign
         return std::nullopt;
 
     const auto font = signFont (sign, lane.getHeight());
-    const auto x = lane.getX() + std::min (lane.getWidth() - 1, juce::roundToInt (range->fractionOf (sign.startSeconds) * lane.getWidth()));
+    const auto xAt = [&] (double seconds)
+    {
+        const auto fraction = std::clamp (range->fractionOf (seconds), 0.0, 1.0);
+        return lane.getX() + std::min (lane.getWidth() - 1, juce::roundToInt (fraction * lane.getWidth()));
+    };
     const auto y = lane.getY() + std::min (lane.getHeight() - 1, juce::roundToInt (sign.heightShare * lane.getHeight()));
-    const juce::Point<int> anchor { x, y };
-    return SignPlacement { anchor, signLabelBounds (sign, font, lane, anchor) };
+    const juce::Point<int> anchor { xAt (start), y };
+    SignPlacement placement { anchor, signLabelBounds (sign, font, lane, anchor), {}, {}, {} };
+
+    if (! sign.timing.endSeconds)
+    {
+        placement.endHandle = anchor;
+        return placement;
+    }
+
+    const auto endX = xAt (end);
+    placement.intervalLine = { anchor.x, y, endX - anchor.x + 1, intervalLineHeight };
+    if (range->contains (start))
+        placement.startHandle = anchor;
+
+    if (range->contains (end))
+    {
+        auto endY = y;
+        if (placement.startHandle && endX - anchor.x < pointGap + endHandleSize / 2)
+        {
+            // Separate the handles vertically when a short interval puts them at nearly the same x.
+            const auto above = y - lane.getY();
+            const auto below = lane.getBottom() - 1 - y;
+            endY += above > below ? -std::min (above, 2 * pointGap) : std::min (below, 2 * pointGap);
+        }
+        placement.endHandle = juce::Point<int> (endX, endY);
+    }
+
+    return placement;
 }
 
 void LanesView::paintTextSigns (juce::Graphics& g, size_t laneIndex) const
@@ -234,34 +290,135 @@ void LanesView::paintTextSigns (juce::Graphics& g, size_t laneIndex) const
         if (sign.laneIndex != laneIndex)
             return;
 
-        if (const auto placement = signPlacement (sign))
-            drawTextSign (g, lane, sign, signFont (sign, lane.getHeight()), placement->anchor - lane.getPosition(),
-                          placement->label - lane.getPosition(), selected);
+        const auto placement = signPlacement (sign);
+        if (! placement)
+            return;
+
+        const auto origin = lane.getPosition();
+        const auto line = placement->intervalLine - origin;
+        if (sign.timing.endSeconds)
+        {
+            g.setColour (juce::Colour (0xff202020));
+            g.fillRect (line.expanded (0, 1));
+            g.setColour (juce::Colour (sign.colour));
+            g.fillRect (line);
+        }
+
+        drawSignLabel (g, lane, sign, signFont (sign, lane.getHeight()), placement->label - origin, selected);
+
+        if (placement->startHandle)
+            drawDiamond (g, *placement->startHandle - origin);
+        if (placement->endHandle)
+        {
+            const auto end = *placement->endHandle - origin;
+            if (sign.timing.endSeconds)
+            {
+                g.setColour (juce::Colour (sign.colour));
+                g.drawVerticalLine (end.x, (float) std::min (end.y, line.getY()), (float) std::max (end.y, line.getBottom()));
+                const auto handle = juce::Rectangle<int> (endHandleSize, endHandleSize).withCentre (end);
+                g.setColour (juce::Colours::white);
+                g.fillRect (handle);
+                g.setColour (juce::Colour (0xff202020));
+                g.drawRect (handle);
+            }
+            else
+                drawDiamond (g, end);
+        }
     };
 
     for (size_t i = 0; i < textSigns.size(); ++i)
     {
-        const auto& sign = textSignEdit && textSignEdit->index == i ? textSignEdit->draft : textSigns[i];
-        paintSign (sign, selectedSign == i);
+        if (signDrag && signDrag->index == i)
+        {
+            auto sign = textSigns[i];
+            sign.timing = signDrag->timing;
+            paintSign (sign, true);
+        }
+        else
+            paintSign (textSignEdit && textSignEdit->index == i ? textSignEdit->draft : textSigns[i], selectedSign == i);
     }
 
     if (textSignEdit && ! textSignEdit->index.has_value())
         paintSign (textSignEdit->draft, true);
 }
 
-std::optional<size_t> LanesView::signAt (juce::Point<float> position) const
+std::optional<LanesView::SignHit> LanesView::signAt (juce::Point<float> position) const
 {
     // The last Sign drawn is on top at an overlap.
     for (size_t i = textSigns.size(); i > 0; --i)
     {
         const auto& sign = textSigns[i - 1];
         const auto placement = signPlacement (sign);
-        if (placement && laneList[sign.laneIndex]->getBounds().toFloat().contains (position)
-            && (placement->label.toFloat().contains (position) || pointBounds (placement->anchor).toFloat().contains (position)))
-            return i - 1;
+        if (! placement || ! laneList[sign.laneIndex]->getBounds().toFloat().contains (position))
+            continue;
+
+        const auto isOver = [&] (const auto& handle) { return handle && pointBounds (*handle).toFloat().contains (position); };
+        const auto overStart = isOver (placement->startHandle);
+        const auto overEnd = isOver (placement->endHandle);
+        if (overStart && (! overEnd || position.getDistanceSquaredFrom (placement->startHandle->toFloat())
+                                          < position.getDistanceSquaredFrom (placement->endHandle->toFloat())))
+            return SignHit { i - 1, SignTiming::Endpoint::start };
+        if (overEnd)
+            return SignHit { i - 1, SignTiming::Endpoint::end };
+        if (placement->label.toFloat().contains (position)
+            || (sign.timing.endSeconds && placement->intervalLine.expanded (0, 4).toFloat().contains (position)))
+            return SignHit { i - 1, std::nullopt };
     }
 
     return std::nullopt;
+}
+
+void LanesView::startSignDrag (size_t index, SignTiming::Endpoint endpoint, float x)
+{
+    endDrag();
+    closeTextSignEditor();
+    selectSign (index);
+    signDrag = SignDrag { index, endpoint, x, textSigns[index].timing };
+    change ([] (Lanes& shared) { shared.setFollowSuspended (true); });
+}
+
+void LanesView::dragSign (float x)
+{
+    const auto& range = lanes.getVisibleRange();
+    if (! range || getWidth() <= 0)
+        return;
+
+    auto& drag = *signDrag;
+    const auto& original = textSigns[drag.index].timing;
+    const auto delta = x - drag.startX;
+    const auto secondsPerPixel = range->getLength() / getWidth();
+    auto seconds = original.getTime (drag.endpoint) + delta * secondsPerPixel;
+    const auto movingStart = drag.endpoint == SignTiming::Endpoint::start;
+    const auto otherTime = movingStart ? original.getEnd() : original.startSeconds;
+
+    // At the displayed precision the handles can meet without their underlying times being equal.
+    const auto movingTogether = movingStart ? delta > 0.0f : delta < 0.0f;
+    if (movingTogether && range->contains (otherTime) && std::abs (seconds - otherTime) <= secondsPerPixel)
+        seconds = otherTime;
+
+    drag.timing = original.withEndpoint (drag.endpoint, seconds, range->getSourceDuration());
+    laneList[textSigns[drag.index].laneIndex]->repaint();
+}
+
+void LanesView::finishSignDrag (bool commit)
+{
+    if (! signDrag)
+        return;
+
+    const auto drag = *signDrag;
+    signDrag.reset();
+    auto& sign = textSigns[drag.index];
+    const auto changed = commit && drag.timing != sign.timing;
+    if (changed)
+    {
+        sign.timing = drag.timing;
+        ++sheetRevision;
+    }
+
+    repaint();
+    change ([] (Lanes& shared) { shared.setFollowSuspended (false); });
+    if (changed && onTextSignsChanged != nullptr)
+        onTextSignsChanged (textSigns);
 }
 
 void LanesView::selectSign (std::optional<size_t> index)
@@ -287,7 +444,7 @@ void LanesView::showSignMenu (const juce::MouseEvent& event, std::optional<size_
     else
     {
         draft.laneIndex = (size_t) std::distance (laneList.begin(), lane);
-        draft.startSeconds = *time;
+        draft.timing.startSeconds = *time;
         draft.heightShare = ((double) event.position.y - (*lane)->getY()) / (*lane)->getHeight();
     }
 

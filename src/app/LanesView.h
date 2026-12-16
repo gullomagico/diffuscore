@@ -27,7 +27,8 @@ namespace diffuscore
     Opacity and each colour open a callout by the Layer's menu button, a slider or a colour selector whose changes
     show at once. Menu changes are reported through onLayoutChanged at once; grip drags, as divider drags, once they
     end; opacity and colours, once their callout closes. A context click on a Lane creates or edits a Sign.
-    Clicking a Sign selects it, and clicking the background seeks.
+    Clicking a Sign selects it, dragging a Sign handle edits its time while suspending Follow, and clicking
+    the background seeks.
 
     Zoom and scroll become available as soon as any Lane can draw a Layer (ADR-0007), starting from the whole
     Source; a Lane still being analysed shows its own progress meanwhile. Ctrl/Cmd + wheel and pinch zoom around
@@ -192,12 +193,24 @@ private:
     {
         juce::Point<int> anchor;
         juce::Rectangle<int> label;
+        juce::Rectangle<int> intervalLine;
+        std::optional<juce::Point<int>> startHandle;
+        std::optional<juce::Point<int>> endHandle;
+    };
+
+    struct SignHit
+    {
+        size_t index;
+        std::optional<SignTiming::Endpoint> endpoint;
     };
 
     void paintTextSigns (juce::Graphics& g, size_t laneIndex) const;
     std::optional<SignPlacement> signPlacement (const TextSign& sign) const;
-    std::optional<size_t> signAt (juce::Point<float> position) const;
+    std::optional<SignHit> signAt (juce::Point<float> position) const;
     void selectSign (std::optional<size_t> index);
+    void startSignDrag (size_t index, SignTiming::Endpoint endpoint, float x);
+    void dragSign (float x);
+    void finishSignDrag (bool commit);
     void showSignMenu (const juce::MouseEvent& event, std::optional<size_t> index);
     void showTextSignEditor (TextSign draft, std::optional<size_t> index, juce::Point<int> anchor);
     void positionTextSignEditor();
@@ -208,6 +221,14 @@ private:
         TextSign draft;
         std::optional<size_t> index;
         size_t id;
+    };
+
+    struct SignDrag
+    {
+        size_t index;
+        SignTiming::Endpoint endpoint;
+        float startX;
+        SignTiming timing;
     };
 
     /** A drag of a divider under way. */
@@ -247,6 +268,7 @@ private:
     int lastLayerEditId = 0;
     std::vector<TextSign> textSigns;
     std::optional<size_t> selectedSign;
+    std::optional<SignDrag> signDrag;
     std::optional<TextSignEdit> textSignEdit;
     juce::Component::SafePointer<juce::CallOutBox> textSignEditor;
     size_t lastTextSignEditId = 0;

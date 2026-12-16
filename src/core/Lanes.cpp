@@ -8,6 +8,7 @@ void Lanes::setSource (std::optional<double> durationSeconds, double viewWidth, 
 {
     visibleRange.reset();
     zoomAvailable = false;
+    followSuspended = false;
     follow.switchOn(); // before the new Visible Range exists, so nothing moves
 
     if (durationSeconds.has_value())
@@ -84,6 +85,13 @@ void Lanes::setFollowStyle (FollowStyle style, double playheadFraction)
     followPlayhead();
 }
 
+void Lanes::setFollowSuspended (bool suspended)
+{
+    followSuspended = suspended;
+    if (! suspended)
+        followPlayhead();
+}
+
 void Lanes::setPlayhead (std::optional<double> secondsInSource)
 {
     playhead = secondsInSource;
@@ -92,7 +100,7 @@ void Lanes::setPlayhead (std::optional<double> secondsInSource)
 
 void Lanes::followPlayhead()
 {
-    if (canZoom() && playhead.has_value())
+    if (! followSuspended && canZoom() && playhead.has_value())
         follow.followPlayhead (*visibleRange, *playhead);
 }
 

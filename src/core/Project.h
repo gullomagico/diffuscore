@@ -61,8 +61,8 @@ struct Project
     bool operator== (const Project&) const = default;
 };
 
-/** The newest project file format this version opens. Projects without Signs can still be written as version 1. */
-constexpr int projectFormatVersion = 2;
+/** The newest format this version opens. Version 1 has no Signs, 2 adds point Signs, and 3 adds intervals. */
+constexpr int projectFormatVersion = 3;
 
 /** The extension of project files, with its dot. */
 inline const juce::String projectFileExtension = ".diffuscore";

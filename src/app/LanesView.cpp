@@ -109,6 +109,7 @@ void LanesView::applyLayout (const Layout& newLayout)
     if (newLayout == layout && ! laneList.empty())
         return;
 
+    finishSignDrag (false);
     closeTextSignEditor();
     layout = newLayout;
     ++sheetRevision;
@@ -225,6 +226,7 @@ void LanesView::endDrag()
 void LanesView::setSource (const Source* source)
 {
     ++sheetRevision;
+    finishSignDrag (false);
     closeTextSignEditor();
     selectSign (std::nullopt);
     sourceIsStereo = source != nullptr && source->getNumChannels() == 2;
@@ -328,17 +330,20 @@ void LanesView::setFollowStyle (FollowStyle style, double playheadFraction)
 
 void LanesView::zoomAroundPlayhead (double factor)
 {
-    change ([&] (Lanes& shared) { shared.zoomAroundPlayhead (factor); });
+    if (! signDrag)
+        change ([&] (Lanes& shared) { shared.zoomAroundPlayhead (factor); });
 }
 
 void LanesView::zoomOutToWholeSource()
 {
-    change ([] (Lanes& shared) { shared.zoomOutToWholeSource(); });
+    if (! signDrag)
+        change ([] (Lanes& shared) { shared.zoomOutToWholeSource(); });
 }
 
 void LanesView::moveVisibleRangeTo (double startSeconds)
 {
-    change ([&] (Lanes& shared) { shared.moveStartTo (startSeconds); });
+    if (! signDrag)
+        change ([&] (Lanes& shared) { shared.moveStartTo (startSeconds); });
 }
 
 double LanesView::fractionAtX (float x) const noexcept
@@ -678,14 +683,26 @@ void LanesView::notifyLayoutChanged()
 
 void LanesView::mouseMove (const juce::MouseEvent& event)
 {
-    setMouseCursor (dividerAt (event.position.y).has_value() ? juce::MouseCursor::UpDownResizeCursor : juce::MouseCursor::NormalCursor);
+    const auto hit = signAt (event.position);
+    if (hit && hit->endpoint)
+        setMouseCursor (juce::MouseCursor::LeftRightResizeCursor);
+    else
+        setMouseCursor (dividerAt (event.position.y).has_value() ? juce::MouseCursor::UpDownResizeCursor : juce::MouseCursor::NormalCursor);
 }
 
 void LanesView::mouseDown (const juce::MouseEvent& event)
 {
+    const auto hit = signAt (event.position);
+    const auto index = hit ? std::optional (hit->index) : std::nullopt;
     if (event.mods.isPopupMenu())
     {
-        showSignMenu (event, signAt (event.position));
+        showSignMenu (event, index);
+        return;
+    }
+
+    if (hit && hit->endpoint && event.mods.isLeftButtonDown())
+    {
+        startSignDrag (hit->index, *hit->endpoint, event.position.x);
         return;
     }
 
@@ -696,7 +713,6 @@ void LanesView::mouseDown (const juce::MouseEvent& event)
         return; // never seeks
     }
 
-    const auto index = signAt (event.position);
     selectSign (index);
 
     if (! index.has_value() && onSeek != nullptr && getWidth() > 0)
@@ -706,6 +722,12 @@ void LanesView::mouseDown (const juce::MouseEvent& event)
 
 void LanesView::mouseDrag (const juce::MouseEvent& event)
 {
+    if (signDrag)
+    {
+        dragSign (event.position.x);
+        return;
+    }
+
     if (! dividerDrag.has_value())
         return;
 
@@ -715,8 +737,14 @@ void LanesView::mouseDrag (const juce::MouseEvent& event)
 
 void LanesView::mouseUp (const juce::MouseEvent& event)
 {
-    if (! dividerDrag.has_value())
+    if (! signDrag && ! dividerDrag.has_value())
         return;
+
+    if (signDrag)
+    {
+        dragSign (event.position.x);
+        finishSignDrag (true);
+    }
 
     endDrag();
     mouseMove (event); // the mouse may have left the divider's grab area, held back by the minimum height
@@ -724,7 +752,7 @@ void LanesView::mouseUp (const juce::MouseEvent& event)
 
 void LanesView::mouseWheelMove (const juce::MouseEvent& event, const juce::MouseWheelDetails& wheel)
 {
-    if (! canZoom() || dividerDrag.has_value() || gripDrag.has_value()) // dragging never zooms or scrolls
+    if (! canZoom() || signDrag || dividerDrag.has_value() || gripDrag.has_value()) // dragging never zooms or scrolls
         return;
 
     if (event.mods.isCommandDown())
@@ -745,7 +773,7 @@ void LanesView::mouseWheelMove (const juce::MouseEvent& event, const juce::Mouse
 
 void LanesView::mouseMagnify (const juce::MouseEvent& event, float scaleFactor)
 {
-    if (dividerDrag.has_value() || gripDrag.has_value())
+    if (signDrag || dividerDrag.has_value() || gripDrag.has_value())
         return;
 
     change ([&] (Lanes& shared) { shared.zoomAt (scaleFactor, fractionAtX (event.position.x)); });

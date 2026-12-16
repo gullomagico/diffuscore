@@ -28,6 +28,7 @@ const juce::Identifier signsTag { "Signs" };
 const juce::Identifier textSignTag { "TextSign" };
 const juce::Identifier laneAttribute { "lane" };
 const juce::Identifier startAttribute { "start" };
+const juce::Identifier endAttribute { "end" };
 const juce::Identifier heightShareAttribute { "heightShare" };
 const juce::Identifier colourAttribute { "colour" };
 const juce::Identifier sizePercentAttribute { "sizePercent" };
@@ -76,7 +77,9 @@ void writeTextSigns (juce::XmlElement& score, const std::vector<TextSign>& signs
     {
         auto* element = container->createNewChildElement (textSignTag);
         element->setAttribute (laneAttribute, juce::String (sign.laneIndex));
-        element->setAttribute (startAttribute, layoutText::fromShare (sign.startSeconds));
+        element->setAttribute (startAttribute, layoutText::fromShare (sign.timing.startSeconds));
+        if (sign.timing.endSeconds)
+            element->setAttribute (endAttribute, layoutText::fromShare (*sign.timing.endSeconds));
         element->setAttribute (heightShareAttribute, layoutText::fromShare (sign.heightShare));
         element->setAttribute (colourAttribute, layoutText::fromColour (sign.colour));
         element->setAttribute (sizePercentAttribute, sign.sizePercent);
@@ -84,7 +87,7 @@ void writeTextSigns (juce::XmlElement& score, const std::vector<TextSign>& signs
     }
 }
 
-std::optional<TextSign> readTextSign (const juce::XmlElement& element, size_t numLanes)
+std::optional<TextSign> readTextSign (const juce::XmlElement& element, size_t numLanes, int version)
 {
     const auto laneText = element.getStringAttribute (laneAttribute).toStdString();
     const auto laneEnd = laneText.data() + laneText.size();
@@ -101,7 +104,12 @@ std::optional<TextSign> readTextSign (const juce::XmlElement& element, size_t nu
 
     TextSign sign;
     sign.laneIndex = lane;
-    sign.startSeconds = *start;
+    sign.timing.startSeconds = *start;
+    if (version >= 3)
+        if (const auto end = layoutText::toShare (element.getStringAttribute (endAttribute));
+            end && std::isfinite (*end) && *end > *start)
+            sign.timing.endSeconds = *end;
+
     sign.heightShare = *height;
     sign.text = std::move (text);
     if (const auto colour = layoutText::toColour (element.getStringAttribute (colourAttribute)); colour && (*colour >> 24) == 0xff)
@@ -144,8 +152,18 @@ ProjectResult ProjectResult::cancelledCopy()
 std::unique_ptr<juce::XmlElement> projectToXml (const Project& project)
 {
     auto root = std::make_unique<juce::XmlElement> (projectTag);
-    const auto hasSigns = std::any_of (project.scores.begin(), project.scores.end(), [] (const Score& score) { return ! score.textSigns.empty(); });
-    root->setAttribute (formatVersionAttribute, hasSigns ? projectFormatVersion : 1);
+    auto version = 1;
+    for (const auto& score : project.scores)
+    {
+        if (! score.textSigns.empty())
+            version = 2;
+        if (std::any_of (score.textSigns.begin(), score.textSigns.end(), [] (const TextSign& sign) { return sign.timing.endSeconds.has_value(); }))
+        {
+            version = 3;
+            break;
+        }
+    }
+    root->setAttribute (formatVersionAttribute, version);
 
     auto* sources = root->createNewChildElement (sourcesTag);
 
@@ -210,7 +228,7 @@ ProjectResult projectFromXml (const juce::XmlElement* xml, const juce::File& pro
 
             if (const auto* signs = element->getChildByName (signsTag); version >= 2 && signs != nullptr)
                 for (const auto* sign : signs->getChildWithTagNameIterator (textSignTag.toString()))
-                    if (auto read = readTextSign (*sign, score.layout.getLanes().size()))
+                    if (auto read = readTextSign (*sign, score.layout.getLanes().size(), version))
                         score.textSigns.push_back (std::move (*read));
 
             project.scores.push_back (std::move (score));

@@ -89,6 +89,31 @@ TEST_CASE ("A new Project is refused where something of its name already is", "[
     CHECK_THAT (result.refusal.toStdString(), ContainsSubstring ("already exists"));
 }
 
+TEST_CASE ("Saving and reopening a Project preserves the exact times of point and interval Signs", "[project]")
+{
+    TestFolder test;
+    const auto file = test.folder.getChildFile ("Piece.diffuscore");
+    REQUIRE (file.replaceWithText (R"(<DiffuScoreProject formatVersion="3">
+        <Sources><Source path="Sources/piece.wav" channels="2" sampleRate="48000" lengthInFrames="1440000"/></Sources>
+        <Scores><Score source="Sources/piece.wav"><Signs>
+            <TextSign lane="0" start="1.123456789012345" heightShare="0.5">Point</TextSign>
+            <TextSign lane="1" start="2.123456789012345" end="19.987654321098766" heightShare="0.5">Interval</TextSign>
+        </Signs></Score></Scores>
+    </DiffuScoreProject>)"));
+
+    const auto opened = readProject (file);
+    REQUIRE (opened.project.has_value());
+    REQUIRE (writeProject (*opened.project).wasOk());
+    const auto reopened = readProject (file);
+    REQUIRE (reopened.project.has_value());
+    CHECK (*reopened.project == *opened.project);
+
+    const auto& signs = reopened.project->scores.at (0).textSigns;
+    REQUIRE (signs.size() == 2);
+    CHECK (signs[0].timing == SignTiming { 1.123456789012345 });
+    CHECK (signs[1].timing == SignTiming { 2.123456789012345, 19.987654321098766 });
+}
+
 TEST_CASE ("A Source added to a Project is a byte-for-byte copy of the original file, under its name, in Sources", "[project]")
 {
     TestFolder test;
@@ -193,7 +218,7 @@ TEST_CASE ("A project file of a newer format version is refused, and left as it 
 {
     TestFolder test;
     const auto file = test.folder.getChildFile ("My Piece.diffuscore");
-    const juce::String text = R"(<DiffuScoreProject formatVersion="3"><Future/></DiffuScoreProject>)";
+    const juce::String text = R"(<DiffuScoreProject formatVersion="999"><Future/></DiffuScoreProject>)";
     REQUIRE (file.replaceWithText (text));
 
     const auto result = readProject (file);
