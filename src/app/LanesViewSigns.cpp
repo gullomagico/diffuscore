@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 
 namespace diffuscore
 {
@@ -615,11 +616,7 @@ void LanesView::paintSigns (juce::Graphics& g, size_t laneIndex) const
     for (size_t i = 0; i < signs.size(); ++i)
     {
         if (signDrag && signDrag->index == i)
-        {
-            auto sign = signs[i];
-            sign.timing = signDrag->timing;
-            paintSign (sign, true);
-        }
+            paintSign (signDrag->draft, true);
         else
             paintSign (signEdit && signEdit->index == i ? signEdit->draft : signs[i], selectedSign == i);
     }
@@ -670,36 +667,76 @@ std::optional<LanesView::SignHit> LanesView::signAt (juce::Point<float> position
     return std::nullopt;
 }
 
-void LanesView::startSignDrag (size_t index, SignTiming::Endpoint endpoint, float x)
+std::optional<size_t> LanesView::laneAtY (float y) const
+{
+    for (size_t i = 0; i < laneList.size(); ++i)
+        if (y >= (float) laneList[i]->getY() && y < (float) laneList[i]->getBottom())
+            return i;
+
+    return std::nullopt;
+}
+
+void LanesView::startSignDrag (SignHit hit, juce::Point<float> position)
 {
     endDrag();
     closeSignEditor();
-    selectSign (index);
-    signDrag = SignDrag { index, endpoint, x, signs[index].timing };
+    selectSign (hit.index);
+    signDrag = SignDrag { hit.index, hit.endpoint, position, signs[hit.index] };
     change ([] (Lanes& shared) { shared.setFollowSuspended (true); });
 }
 
-void LanesView::dragSign (float x)
+void LanesView::dragSign (juce::Point<float> position)
 {
     const auto& range = lanes.getVisibleRange();
     if (! range || getWidth() <= 0)
         return;
 
     auto& drag = *signDrag;
-    const auto& original = signs[drag.index].timing;
-    const auto delta = x - drag.startX;
+    const auto& original = signs[drag.index];
+    const auto delta = position - drag.startPosition;
     const auto secondsPerPixel = range->getLength() / getWidth();
-    auto seconds = original.getTime (drag.endpoint) + delta * secondsPerPixel;
-    const auto movingStart = drag.endpoint == SignTiming::Endpoint::start;
-    const auto otherTime = movingStart ? original.getEnd() : original.startSeconds;
+    const auto movedInTime = ! juce::exactlyEqual (delta.x, 0.0f);
+    auto draft = original;
+    if (drag.endpoint)
+    {
+        const auto endpoint = *drag.endpoint;
+        auto seconds = original.timing.getTime (endpoint) + delta.x * secondsPerPixel;
+        const auto movingStart = endpoint == SignTiming::Endpoint::start;
+        const auto otherTime = movingStart ? original.timing.getEnd() : original.timing.startSeconds;
 
-    // At the displayed precision the handles can meet without their underlying times being equal.
-    const auto movingTogether = movingStart ? delta > 0.0f : delta < 0.0f;
-    if (movingTogether && range->contains (otherTime) && std::abs (seconds - otherTime) <= secondsPerPixel)
-        seconds = otherTime;
+        // At the displayed precision the handles can meet without their underlying times being equal.
+        const auto movingTogether = movingStart ? delta.x > 0.0f : delta.x < 0.0f;
+        if (movingTogether && range->contains (otherTime) && std::abs (seconds - otherTime) <= secondsPerPixel)
+            seconds = otherTime;
 
-    drag.timing = original.withEndpoint (drag.endpoint, seconds, range->getSourceDuration());
-    laneList[signs[drag.index].laneIndex]->repaint();
+        if (movedInTime)
+            draft.timing = original.timing.withEndpoint (endpoint, seconds, range->getSourceDuration());
+    }
+    else
+    {
+        const auto duration = range->getSourceDuration();
+        if (const auto limit = original.timing.latestStart (duration); limit && movedInTime)
+        {
+            const auto time = std::clamp (original.timing.startSeconds + delta.x * secondsPerPixel, 0.0, *limit);
+            draft.timing = original.timing.startingAt (time, duration);
+        }
+
+        draft.laneIndex = laneAtY (position.y).value_or (drag.draft.laneIndex);
+        if (! juce::exactlyEqual (delta.y, 0.0f) || draft.laneIndex != original.laneIndex)
+        {
+            const auto& origin = *laneList[original.laneIndex];
+            const auto& target = *laneList[draft.laneIndex];
+            const auto y = origin.getY() + original.heightShare * origin.getHeight() + delta.y;
+            if (target.getHeight() > 0)
+                draft.heightShare = std::clamp ((y - target.getY()) / target.getHeight(), 0.0, 1.0);
+        }
+    }
+
+    const auto previousLane = drag.draft.laneIndex;
+    drag.draft = std::move (draft);
+    laneList[previousLane]->repaint();
+    if (drag.draft.laneIndex != previousLane)
+        laneList[drag.draft.laneIndex]->repaint();
 }
 
 void LanesView::finishSignDrag (bool commit)
@@ -707,20 +744,17 @@ void LanesView::finishSignDrag (bool commit)
     if (! signDrag)
         return;
 
-    const auto drag = *signDrag;
+    auto drag = std::move (*signDrag);
     signDrag.reset();
-    auto& sign = signs[drag.index];
-    const auto changed = commit && drag.timing != sign.timing;
+    const auto changed = commit && drag.draft != signs[drag.index];
     if (changed)
-    {
-        sign.timing = drag.timing;
-        ++sheetRevision;
-    }
+        signs[drag.index] = std::move (drag.draft);
 
-    repaint();
     change ([] (Lanes& shared) { shared.setFollowSuspended (false); });
-    if (changed && onSignsChanged != nullptr)
-        onSignsChanged (signs);
+    if (changed)
+        notifySignsChanged();
+    else
+        repaint();
 }
 
 void LanesView::selectSign (std::optional<size_t> index)
@@ -732,52 +766,118 @@ void LanesView::selectSign (std::optional<size_t> index)
     }
 }
 
+void LanesView::notifySignsChanged()
+{
+    ++sheetRevision;
+    repaint();
+    if (onSignsChanged != nullptr)
+        onSignsChanged (signs);
+}
+
 void LanesView::showSignMenu (const juce::MouseEvent& event, std::optional<size_t> index)
 {
-    const auto lane = std::find_if (laneList.begin(), laneList.end(), [&] (const auto& candidate)
-                                    { return candidate->getBounds().toFloat().contains (event.position); });
+    const auto laneIndex = laneAtY (event.position.y);
     const auto time = lanes.timeAt (fractionAtX (event.position.x));
-    if (lane == laneList.end() || ! time.has_value())
+    if (! laneIndex || ! time)
         return;
 
-    Sign draft;
-    if (index.has_value())
-        draft = signs[*index];
-    else
+    const auto& lane = *laneList[*laneIndex];
+    Sign placement;
+    placement.laneIndex = *laneIndex;
+    placement.timing.startSeconds = *time;
+    placement.heightShare = ((double) event.position.y - lane.getY()) / lane.getHeight();
+
+    std::optional<Sign> pastedSign;
+    if (copiedSign)
     {
-        draft.laneIndex = (size_t) std::distance (laneList.begin(), lane);
-        draft.timing.startSeconds = *time;
-        draft.heightShare = ((double) event.position.y - (*lane)->getY()) / (*lane)->getHeight();
+        const auto duration = lanes.getVisibleRange()->getSourceDuration();
+        const auto limit = copiedSign->timing.latestStart (duration);
+        if (limit && *time <= *limit)
+        {
+            pastedSign = *copiedSign;
+            pastedSign->laneIndex = placement.laneIndex;
+            pastedSign->heightShare = placement.heightShare;
+            pastedSign->timing = copiedSign->timing.startingAt (*time, duration);
+        }
     }
 
     setFollowing (false);
     selectSign (index);
+    enum MenuItem
+    {
+        editOrCreateText = 1,
+        bringToFront,
+        sendToBack,
+        deleteSign,
+        copy,
+        pasteHere,
+        firstShape
+    };
     juce::PopupMenu menu;
     if (index)
     {
-        if (const auto* shape = std::get_if<ShapeSign> (&draft.appearance))
+        if (const auto* shape = std::get_if<ShapeSign> (&signs[*index].appearance))
             for (const auto& choice : shapeChoices)
                 if (choice.form == shape->form)
-                    menu.addItem (1, "Edit " + juce::String (choice.name) + " Sign...");
-        if (std::holds_alternative<TextSign> (draft.appearance))
-            menu.addItem (1, "Edit Text Sign...");
+                    menu.addItem (editOrCreateText, "Edit " + juce::String (choice.name) + " Sign...");
+        if (std::holds_alternative<TextSign> (signs[*index].appearance))
+            menu.addItem (editOrCreateText, "Edit Text Sign...");
+        menu.addSeparator();
+        menu.addItem (bringToFront, "Bring to Front", *index + 1 < signs.size());
+        menu.addItem (sendToBack, "Send to Back", *index > 0);
+        menu.addItem (deleteSign, "Delete");
+        menu.addSeparator();
+        menu.addItem (copy, "Copy");
     }
     else
     {
-        menu.addItem (1, "Text");
+        menu.addItem (editOrCreateText, "Text");
         for (size_t i = 0; i < std::size (shapeChoices); ++i)
-            menu.addItem ((int) i + 2, shapeChoices[i].name);
+            menu.addItem (firstShape + (int) i, shapeChoices[i].name);
+        menu.addSeparator();
     }
+    menu.addItem (pasteHere, "Paste Here", pastedSign.has_value());
+
     const auto anchor = event.getPosition();
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea (juce::Rectangle<int> (1, 1).withPosition (event.getScreenPosition())),
-                        [safeThis = juce::Component::SafePointer (this), draft, index, anchor, revision = sheetRevision] (int result) mutable
+                        [safeThis = juce::Component::SafePointer (this), placement, pastedSign, index, anchor, revision = sheetRevision] (int result) mutable
                         {
                             if (result == 0 || safeThis == nullptr || safeThis->sheetRevision != revision)
                                 return;
 
-                            if (result >= 2)
-                                draft.appearance = ShapeSign { shapeChoices[(size_t) result - 2].form };
-                            safeThis->showSignEditor (std::move (draft), index, anchor);
+                            auto& scoreSigns = safeThis->signs;
+                            const auto item = index ? scoreSigns.begin() + static_cast<std::ptrdiff_t> (*index) : scoreSigns.end();
+                            switch (result)
+                            {
+                                case editOrCreateText:
+                                    safeThis->showSignEditor (index ? *item : placement, index, anchor);
+                                    return;
+                                case copy:
+                                    safeThis->copiedSign = *item;
+                                    return;
+                                case pasteHere:
+                                    scoreSigns.push_back (std::move (*pastedSign));
+                                    safeThis->selectedSign = scoreSigns.size() - 1;
+                                    break;
+                                case bringToFront:
+                                    std::rotate (item, item + 1, scoreSigns.end());
+                                    safeThis->selectedSign = scoreSigns.size() - 1;
+                                    break;
+                                case sendToBack:
+                                    std::rotate (scoreSigns.begin(), item, item + 1);
+                                    safeThis->selectedSign = 0;
+                                    break;
+                                case deleteSign:
+                                    scoreSigns.erase (item);
+                                    safeThis->selectedSign.reset();
+                                    break;
+                                default:
+                                    placement.appearance = ShapeSign { shapeChoices[(size_t) (result - firstShape)].form };
+                                    safeThis->showSignEditor (std::move (placement), std::nullopt, anchor);
+                                    return;
+                            }
+
+                            safeThis->notifySignsChanged();
                         });
 }
 
@@ -816,11 +916,9 @@ void LanesView::showSignEditor (Sign draft, std::optional<size_t> index, juce::P
         else
             safeThis->signs.push_back (std::move (sign));
 
-        ++safeThis->sheetRevision;
         safeThis->selectedSign = index.value_or (safeThis->signs.size() - 1);
         safeThis->closeSignEditor (id);
-        if (safeThis->onSignsChanged != nullptr)
-            safeThis->onSignsChanged (safeThis->signs);
+        safeThis->notifySignsChanged();
     };
 
     auto* editor = content.get();

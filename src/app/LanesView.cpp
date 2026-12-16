@@ -491,6 +491,7 @@ void LanesView::removeLane (size_t laneIndex)
 
 void LanesView::applyLaneEdit (const Layout& newLayout, LaneEdit edit, size_t index, size_t other)
 {
+    finishSignDrag (false);
     closeSignEditor();
     ++sheetRevision; // identical Lanes can swap places while their Signs still move
     selectSign (std::nullopt);
@@ -687,7 +688,8 @@ void LanesView::mouseMove (const juce::MouseEvent& event)
     if (hit && hit->endpoint)
         setMouseCursor (juce::MouseCursor::LeftRightResizeCursor);
     else
-        setMouseCursor (dividerAt (event.position.y).has_value() ? juce::MouseCursor::UpDownResizeCursor : juce::MouseCursor::NormalCursor);
+        setMouseCursor (! hit && dividerAt (event.position.y).has_value() ? juce::MouseCursor::UpDownResizeCursor
+                                                                         : juce::MouseCursor::NormalCursor);
 }
 
 void LanesView::mouseDown (const juce::MouseEvent& event)
@@ -700,9 +702,9 @@ void LanesView::mouseDown (const juce::MouseEvent& event)
         return;
     }
 
-    if (hit && hit->endpoint && event.mods.isLeftButtonDown())
+    if (hit && event.mods.isLeftButtonDown())
     {
-        startSignDrag (hit->index, *hit->endpoint, event.position.x);
+        startSignDrag (*hit, event.position);
         return;
     }
 
@@ -724,7 +726,8 @@ void LanesView::mouseDrag (const juce::MouseEvent& event)
 {
     if (signDrag)
     {
-        dragSign (event.position.x);
+        if (signDrag->endpoint || event.mouseWasDraggedSinceMouseDown())
+            dragSign (event.position);
         return;
     }
 
@@ -742,7 +745,8 @@ void LanesView::mouseUp (const juce::MouseEvent& event)
 
     if (signDrag)
     {
-        dragSign (event.position.x);
+        if (signDrag->endpoint || event.mouseWasDraggedSinceMouseDown())
+            dragSign (event.position);
         finishSignDrag (true);
     }
 

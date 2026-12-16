@@ -29,7 +29,7 @@ struct Score
     juce::String name;
     juce::String sourceFileName;
     Layout layout = Layout::getDefault();
-    std::vector<Sign> signs {};
+    std::vector<Sign> signs {}; // back to front, stored in the same order in the Project file
 
     bool operator== (const Score&) const = default;
 };

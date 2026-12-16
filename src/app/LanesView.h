@@ -27,8 +27,8 @@ namespace diffuscore
     Opacity and each colour open a callout by the Layer's menu button, a slider or a colour selector whose changes
     show at once. Menu changes are reported through onLayoutChanged at once; grip drags, as divider drags, once they
     end; opacity and colours, once their callout closes. A context click on a Lane creates or edits a Sign.
-    Clicking a Sign selects it, dragging a Sign handle edits its time while suspending Follow, and clicking
-    the background seeks.
+    Clicking a Sign selects it. Dragging its body moves it and dragging a handle edits its time. Either
+    drag suspends Follow. Clicking the background seeks.
 
     Zoom and scroll become available as soon as any Lane can draw a Layer (ADR-0007), starting from the whole
     Source; a Lane still being analysed shows its own progress meanwhile. Ctrl/Cmd + wheel and pinch zoom around
@@ -212,9 +212,11 @@ private:
     SignPlacement shapePlacement (const Sign& sign, const ShapeSign& shape, const VisibleRange& range,
                                   juce::Rectangle<int> lane, bool selected) const;
     std::optional<SignHit> signAt (juce::Point<float> position) const;
+    std::optional<size_t> laneAtY (float y) const;
     void selectSign (std::optional<size_t> index);
-    void startSignDrag (size_t index, SignTiming::Endpoint endpoint, float x);
-    void dragSign (float x);
+    void notifySignsChanged();
+    void startSignDrag (SignHit hit, juce::Point<float> position);
+    void dragSign (juce::Point<float> position);
     void finishSignDrag (bool commit);
     void showSignMenu (const juce::MouseEvent& event, std::optional<size_t> index);
     void showSignEditor (Sign draft, std::optional<size_t> index, juce::Point<int> anchor);
@@ -231,9 +233,9 @@ private:
     struct SignDrag
     {
         size_t index;
-        SignTiming::Endpoint endpoint;
-        float startX;
-        SignTiming timing;
+        std::optional<SignTiming::Endpoint> endpoint;
+        juce::Point<float> startPosition;
+        Sign draft;
     };
 
     /** A drag of a divider under way. */
@@ -272,6 +274,7 @@ private:
     juce::Component::SafePointer<juce::CallOutBox> layerEditor; // the callout of layerEdit, while open
     int lastLayerEditId = 0;
     std::vector<Sign> signs;
+    std::optional<Sign> copiedSign;
     std::optional<size_t> selectedSign;
     std::optional<SignDrag> signDrag;
     std::optional<SignEdit> signEdit;

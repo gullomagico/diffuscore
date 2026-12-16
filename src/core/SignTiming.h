@@ -20,6 +20,21 @@ struct SignTiming
     double getEnd() const noexcept { return endSeconds.value_or (startSeconds); }
     double getTime (Endpoint endpoint) const noexcept { return endpoint == Endpoint::start ? startSeconds : getEnd(); }
 
+    /** The last start at which this Sign fits in the Source at its current duration. */
+    std::optional<double> latestStart (double sourceDuration) const noexcept
+    {
+        const auto limit = sourceDuration - (getEnd() - startSeconds);
+        return limit >= 0.0 ? std::optional (limit) : std::nullopt;
+    }
+
+    /** Places the Sign at a new start, keeping its duration. Callers constrain the start to the Source. */
+    SignTiming startingAt (double seconds, double sourceDuration) const noexcept
+    {
+        const auto shift = seconds - startSeconds;
+        // Rounding can put the translated end just beyond the Source at the last possible start.
+        return { seconds, endSeconds ? std::optional (std::min (*endSeconds + shift, sourceDuration)) : std::nullopt };
+    }
+
     /** Moves a visible endpoint, keeping the other fixed, even if a shorter replacement Source hides it. */
     SignTiming withEndpoint (Endpoint endpoint, double seconds, double sourceDuration) const noexcept
     {
