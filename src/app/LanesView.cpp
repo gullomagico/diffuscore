@@ -89,7 +89,7 @@ LanesView::LanesView (SourceAnalyses& analysesToDraw)
 
 LanesView::~LanesView()
 {
-    closeTextSignEditor();
+    closeSignEditor();
     layerEdit.reset();
     closeLayerEditor();
     analyses.removeListener (*this);
@@ -110,7 +110,7 @@ void LanesView::applyLayout (const Layout& newLayout)
         return;
 
     finishSignDrag (false);
-    closeTextSignEditor();
+    closeSignEditor();
     layout = newLayout;
     ++sheetRevision;
 
@@ -161,7 +161,7 @@ void LanesView::applyLayout (const Layout& newLayout)
         {
             paintPlayhead (g, lane.getHeight());
             if (const auto index = indexOf (lane))
-                paintTextSigns (g, *index);
+                paintSigns (g, *index);
         };
         addAndMakeVisible (lane);
     }
@@ -227,7 +227,7 @@ void LanesView::setSource (const Source* source)
 {
     ++sheetRevision;
     finishSignDrag (false);
-    closeTextSignEditor();
+    closeSignEditor();
     selectSign (std::nullopt);
     sourceIsStereo = source != nullptr && source->getNumChannels() == 2;
 
@@ -265,7 +265,7 @@ void LanesView::change (const std::function<void (Lanes&)>& changeLanes)
         for (auto& lane : laneList)
             lane->setVisibleRange (range);
 
-        positionTextSignEditor();
+        positionSignEditor();
 
         if (onVisibleRangeChanged != nullptr)
             onVisibleRangeChanged();
@@ -468,7 +468,7 @@ void LanesView::showLaneMenu (size_t laneIndex, juce::Component& menuButton)
 
 void LanesView::removeLane (size_t laneIndex)
 {
-    const auto count = std::count_if (textSigns.begin(), textSigns.end(), [laneIndex] (const auto& sign) { return sign.laneIndex == laneIndex; });
+    const auto count = std::count_if (signs.begin(), signs.end(), [laneIndex] (const auto& sign) { return sign.laneIndex == laneIndex; });
     if (count == 0)
     {
         applyLaneEdit (layout.withLaneRemoved (laneIndex), LaneEdit::remove, laneIndex);
@@ -491,14 +491,14 @@ void LanesView::removeLane (size_t laneIndex)
 
 void LanesView::applyLaneEdit (const Layout& newLayout, LaneEdit edit, size_t index, size_t other)
 {
-    closeTextSignEditor();
+    closeSignEditor();
     ++sheetRevision; // identical Lanes can swap places while their Signs still move
     selectSign (std::nullopt);
 
     if (edit == LaneEdit::remove)
-        std::erase_if (textSigns, [index] (const auto& sign) { return sign.laneIndex == index; });
+        std::erase_if (signs, [index] (const auto& sign) { return sign.laneIndex == index; });
 
-    for (auto& sign : textSigns)
+    for (auto& sign : signs)
     {
         switch (edit)
         {
@@ -678,7 +678,7 @@ void LanesView::applyMenuChoice (const Layout& layoutAtOpen, const Layout& newLa
 void LanesView::notifyLayoutChanged()
 {
     if (onLayoutChanged != nullptr)
-        onLayoutChanged (layout, textSigns);
+        onLayoutChanged (layout, signs);
 }
 
 void LanesView::mouseMove (const juce::MouseEvent& event)
@@ -811,6 +811,6 @@ void LanesView::resized()
     // Zoom is updated too, for when the Lanes were rebuilt from a new Layout.
     paintedPlayhead.reset();
     change ([this] (Lanes&) { updateCanZoom(); });
-    positionTextSignEditor();
+    positionSignEditor();
 }
 } // namespace diffuscore

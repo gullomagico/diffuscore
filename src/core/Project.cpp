@@ -26,6 +26,19 @@ const juce::Identifier nameAttribute { "name" };
 const juce::Identifier scoreSourceAttribute { "source" };
 const juce::Identifier signsTag { "Signs" };
 const juce::Identifier textSignTag { "TextSign" };
+const juce::Identifier shapeSignTag { "ShapeSign" };
+const juce::Identifier formAttribute { "form" };
+const juce::Identifier strokePercentAttribute { "strokePercent" };
+const juce::Identifier heightPercentAttribute { "heightPercent" };
+const juce::Identifier slopePercentAttribute { "slopePercent" };
+const juce::Identifier arrowheadAttribute { "arrowhead" };
+
+constexpr std::pair<ShapeSign::Form, const char*> shapeForms[] {
+    { ShapeSign::Form::line, "line" },
+    { ShapeSign::Form::arrow, "arrow" },
+    { ShapeSign::Form::rectangle, "rectangle" },
+    { ShapeSign::Form::ellipse, "ellipse" },
+};
 const juce::Identifier laneAttribute { "lane" };
 const juce::Identifier startAttribute { "start" };
 const juce::Identifier endAttribute { "end" };
@@ -66,7 +79,7 @@ SourceFormat readFormat (const juce::XmlElement& element)
     return format;
 }
 
-void writeTextSigns (juce::XmlElement& score, const std::vector<TextSign>& signs)
+void writeSigns (juce::XmlElement& score, const std::vector<Sign>& signs)
 {
     if (signs.empty())
         return;
@@ -75,19 +88,71 @@ void writeTextSigns (juce::XmlElement& score, const std::vector<TextSign>& signs
 
     for (const auto& sign : signs)
     {
-        auto* element = container->createNewChildElement (textSignTag);
+        const auto* text = std::get_if<TextSign> (&sign.appearance);
+        auto* element = container->createNewChildElement (text != nullptr ? textSignTag : shapeSignTag);
         element->setAttribute (laneAttribute, juce::String (sign.laneIndex));
         element->setAttribute (startAttribute, layoutText::fromShare (sign.timing.startSeconds));
         if (sign.timing.endSeconds)
             element->setAttribute (endAttribute, layoutText::fromShare (*sign.timing.endSeconds));
         element->setAttribute (heightShareAttribute, layoutText::fromShare (sign.heightShare));
         element->setAttribute (colourAttribute, layoutText::fromColour (sign.colour));
-        element->setAttribute (sizePercentAttribute, sign.sizePercent);
-        element->addTextElement (sign.text);
+
+        if (text != nullptr)
+        {
+            element->setAttribute (sizePercentAttribute, text->sizePercent);
+            element->addTextElement (text->text);
+        }
+        else
+        {
+            const auto& shape = std::get<ShapeSign> (sign.appearance);
+            for (const auto& [form, name] : shapeForms)
+                if (shape.form == form)
+                    element->setAttribute (formAttribute, name);
+
+            element->setAttribute (strokePercentAttribute, shape.strokePercent);
+            if (shape.isClosed())
+                element->setAttribute (heightPercentAttribute, shape.heightPercent);
+            else
+                element->setAttribute (slopePercentAttribute, shape.risePercent);
+            if (shape.form == ShapeSign::Form::arrow)
+                element->setAttribute (arrowheadAttribute, shape.arrowhead == SignTiming::Endpoint::start ? "start" : "end");
+        }
     }
 }
 
-std::optional<TextSign> readTextSign (const juce::XmlElement& element, size_t numLanes, int version)
+int readSignPercent (const juce::XmlElement& element, const juce::Identifier& attribute, int fallback, int minimum, int maximum)
+{
+    const auto text = element.getStringAttribute (attribute).toStdString();
+    const auto end = text.data() + text.size();
+    int value = 0;
+    const auto parsed = std::from_chars (text.data(), end, value);
+    return parsed.ec == std::errc {} && parsed.ptr == end && value >= minimum && value <= maximum ? value : fallback;
+}
+
+std::optional<ShapeSign> readShapeSign (const juce::XmlElement& element)
+{
+    const auto formName = element.getStringAttribute (formAttribute);
+    const auto form = std::find_if (std::begin (shapeForms), std::end (shapeForms),
+                                    [&] (const auto& entry) { return formName == entry.second; });
+    if (form == std::end (shapeForms))
+        return std::nullopt;
+
+    ShapeSign shape { form->first };
+    shape.strokePercent = readSignPercent (element, strokePercentAttribute, shape.strokePercent,
+                                           ShapeSign::minimumStrokePercent, ShapeSign::maximumStrokePercent);
+    if (shape.isClosed())
+        shape.heightPercent = readSignPercent (element, heightPercentAttribute, shape.heightPercent,
+                                               ShapeSign::minimumHeightPercent, ShapeSign::maximumHeightPercent);
+    else
+        shape.risePercent = readSignPercent (element, slopePercentAttribute, shape.risePercent,
+                                              -ShapeSign::maximumSlopePercent, ShapeSign::maximumSlopePercent);
+    if (shape.form == ShapeSign::Form::arrow && element.getStringAttribute (arrowheadAttribute) == "start")
+        shape.arrowhead = SignTiming::Endpoint::start;
+
+    return shape;
+}
+
+std::optional<Sign> readSign (const juce::XmlElement& element, size_t numLanes, int version)
 {
     const auto laneText = element.getStringAttribute (laneAttribute).toStdString();
     const auto laneEnd = laneText.data() + laneText.size();
@@ -95,14 +160,13 @@ std::optional<TextSign> readTextSign (const juce::XmlElement& element, size_t nu
     const auto parsedLane = std::from_chars (laneText.data(), laneEnd, lane);
     const auto start = layoutText::toShare (element.getStringAttribute (startAttribute));
     const auto height = layoutText::toShare (element.getStringAttribute (heightShareAttribute));
-    auto text = element.getAllSubText();
 
     if (parsedLane.ec != std::errc {} || parsedLane.ptr != laneEnd || lane >= numLanes
         || ! start || ! std::isfinite (*start) || *start < 0.0
-        || ! height || ! (*height >= 0.0 && *height <= 1.0) || text.trim().isEmpty())
+        || ! height || ! (*height >= 0.0 && *height <= 1.0))
         return std::nullopt;
 
-    TextSign sign;
+    Sign sign;
     sign.laneIndex = lane;
     sign.timing.startSeconds = *start;
     if (version >= 3)
@@ -111,13 +175,29 @@ std::optional<TextSign> readTextSign (const juce::XmlElement& element, size_t nu
             sign.timing.endSeconds = *end;
 
     sign.heightShare = *height;
-    sign.text = std::move (text);
     if (const auto colour = layoutText::toColour (element.getStringAttribute (colourAttribute)); colour && (*colour >> 24) == 0xff)
         sign.colour = *colour;
 
-    const auto size = element.getIntAttribute (sizePercentAttribute, sign.sizePercent);
-    if (size >= TextSign::minimumSizePercent && size <= TextSign::maximumSizePercent)
-        sign.sizePercent = size;
+    if (element.hasTagName (textSignTag))
+    {
+        auto text = element.getAllSubText();
+        if (text.trim().isEmpty())
+            return std::nullopt;
+        TextSign appearance { std::move (text) };
+        const auto size = element.getIntAttribute (sizePercentAttribute, appearance.sizePercent);
+        if (size >= TextSign::minimumSizePercent && size <= TextSign::maximumSizePercent)
+            appearance.sizePercent = size;
+        sign.appearance = std::move (appearance);
+    }
+    else if (version >= 4 && element.hasTagName (shapeSignTag))
+    {
+        const auto shape = readShapeSign (element);
+        if (! shape)
+            return std::nullopt;
+        sign.appearance = *shape;
+    }
+    else
+        return std::nullopt;
 
     return sign;
 }
@@ -155,12 +235,12 @@ std::unique_ptr<juce::XmlElement> projectToXml (const Project& project)
     auto version = 1;
     for (const auto& score : project.scores)
     {
-        if (! score.textSigns.empty())
-            version = 2;
-        if (std::any_of (score.textSigns.begin(), score.textSigns.end(), [] (const TextSign& sign) { return sign.timing.endSeconds.has_value(); }))
+        for (const auto& sign : score.signs)
         {
-            version = 3;
-            break;
+            if (std::holds_alternative<ShapeSign> (sign.appearance))
+                version = 4;
+            else
+                version = std::max (version, sign.timing.endSeconds ? 3 : 2);
         }
     }
     root->setAttribute (formatVersionAttribute, version);
@@ -184,7 +264,7 @@ std::unique_ptr<juce::XmlElement> projectToXml (const Project& project)
         element->setAttribute (nameAttribute, score.name);
         element->setAttribute (scoreSourceAttribute, toPath (score.sourceFileName));
         element->addChildElement (layoutToXml (score.layout).release());
-        writeTextSigns (*element, score.textSigns);
+        writeSigns (*element, score.signs);
     }
 
     return root;
@@ -227,9 +307,9 @@ ProjectResult projectFromXml (const juce::XmlElement* xml, const juce::File& pro
                 score.layout = layoutFromXml (*layout);
 
             if (const auto* signs = element->getChildByName (signsTag); version >= 2 && signs != nullptr)
-                for (const auto* sign : signs->getChildWithTagNameIterator (textSignTag.toString()))
-                    if (auto read = readTextSign (*sign, score.layout.getLanes().size(), version))
-                        score.textSigns.push_back (std::move (*read));
+                for (const auto* sign : signs->getChildIterator())
+                    if (auto read = readSign (*sign, score.layout.getLanes().size(), version))
+                        score.signs.push_back (std::move (*read));
 
             project.scores.push_back (std::move (score));
         }

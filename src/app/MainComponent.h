@@ -159,7 +159,7 @@ private:
     void applyScoreContent();
     /** Changes the open Score's Layout, leaving the Project with unsaved changes. */
     void setScoreLayout (const Layout& layout);
-    void setScoreContent (const Layout& layout, const std::vector<TextSign>& signs);
+    void setScoreContent (const Layout& layout, const std::vector<Sign>& signs);
     void useLayoutAsDefaultForNewScores();
 
     /** Asks for a file with this title and starting place, then calls onChosen with it, unless cancelled. */

@@ -2,7 +2,7 @@
 
 #include "Layout.h"
 #include "SourceLoading.h"
-#include "TextSign.h"
+#include "Sign.h"
 
 #include <juce_core/juce_core.h>
 
@@ -29,7 +29,7 @@ struct Score
     juce::String name;
     juce::String sourceFileName;
     Layout layout = Layout::getDefault();
-    std::vector<TextSign> textSigns {};
+    std::vector<Sign> signs {};
 
     bool operator== (const Score&) const = default;
 };
@@ -61,8 +61,8 @@ struct Project
     bool operator== (const Project&) const = default;
 };
 
-/** The newest format this version opens. Version 1 has no Signs, 2 adds point Signs, and 3 adds intervals. */
-constexpr int projectFormatVersion = 3;
+/** The newest format this version opens. Version 1 has no Signs, 2 adds point Signs, 3 adds intervals, and 4 adds shapes. */
+constexpr int projectFormatVersion = 4;
 
 /** The extension of project files, with its dot. */
 inline const juce::String projectFileExtension = ".diffuscore";

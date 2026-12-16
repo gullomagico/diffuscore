@@ -3,7 +3,7 @@
 #include "Lane.h"
 
 #include <Lanes.h>
-#include <TextSign.h>
+#include <Sign.h>
 
 namespace diffuscore
 {
@@ -64,11 +64,11 @@ public:
     /** Called with the new Layout when the performer has finished dragging a divider or a grip, or closed the
         callout of a Layer's opacity or colour, if it changed, and on every other change made through the Lane and
         Layer menus. */
-    std::function<void (const Layout&, const std::vector<TextSign>&)> onLayoutChanged;
+    std::function<void (const Layout&, const std::vector<Sign>&)> onLayoutChanged;
 
     /** Draws the Score's Signs. Layout edits that change their Lane indices report them with the new Layout. */
-    void setTextSigns (const std::vector<TextSign>& signs);
-    std::function<void (const std::vector<TextSign>&)> onTextSignsChanged;
+    void setSigns (const std::vector<Sign>& signs);
+    std::function<void (const std::vector<Sign>&)> onSignsChanged;
 
     /** Maps the Lanes over this Source, from the whole Source with Follow on, or over nothing when nullptr.
         The Lanes draw it once the SourceAnalyses have analysed it. */
@@ -196,6 +196,9 @@ private:
         juce::Rectangle<int> intervalLine;
         std::optional<juce::Point<int>> startHandle;
         std::optional<juce::Point<int>> endHandle;
+        juce::Path outline;
+        juce::Path arrowhead;
+        float strokeWidth = 0.0f;
     };
 
     struct SignHit
@@ -204,21 +207,23 @@ private:
         std::optional<SignTiming::Endpoint> endpoint;
     };
 
-    void paintTextSigns (juce::Graphics& g, size_t laneIndex) const;
-    std::optional<SignPlacement> signPlacement (const TextSign& sign) const;
+    void paintSigns (juce::Graphics& g, size_t laneIndex) const;
+    std::optional<SignPlacement> signPlacement (const Sign& sign, bool selected) const;
+    SignPlacement shapePlacement (const Sign& sign, const ShapeSign& shape, const VisibleRange& range,
+                                  juce::Rectangle<int> lane, bool selected) const;
     std::optional<SignHit> signAt (juce::Point<float> position) const;
     void selectSign (std::optional<size_t> index);
     void startSignDrag (size_t index, SignTiming::Endpoint endpoint, float x);
     void dragSign (float x);
     void finishSignDrag (bool commit);
     void showSignMenu (const juce::MouseEvent& event, std::optional<size_t> index);
-    void showTextSignEditor (TextSign draft, std::optional<size_t> index, juce::Point<int> anchor);
-    void positionTextSignEditor();
-    void closeTextSignEditor (std::optional<size_t> id = std::nullopt);
+    void showSignEditor (Sign draft, std::optional<size_t> index, juce::Point<int> anchor);
+    void positionSignEditor();
+    void closeSignEditor (std::optional<size_t> id = std::nullopt);
 
-    struct TextSignEdit
+    struct SignEdit
     {
-        TextSign draft;
+        Sign draft;
         std::optional<size_t> index;
         size_t id;
     };
@@ -266,12 +271,12 @@ private:
     std::optional<LayerEdit> layerEdit;
     juce::Component::SafePointer<juce::CallOutBox> layerEditor; // the callout of layerEdit, while open
     int lastLayerEditId = 0;
-    std::vector<TextSign> textSigns;
+    std::vector<Sign> signs;
     std::optional<size_t> selectedSign;
     std::optional<SignDrag> signDrag;
-    std::optional<TextSignEdit> textSignEdit;
-    juce::Component::SafePointer<juce::CallOutBox> textSignEditor;
-    size_t lastTextSignEditId = 0;
+    std::optional<SignEdit> signEdit;
+    juce::Component::SafePointer<juce::CallOutBox> signEditor;
+    size_t lastSignEditId = 0;
     size_t sheetRevision = 0; // invalidates asynchronous choices when their target may have changed
     // What the Lanes and listeners were last told, so they hear only of changes.
     std::optional<VisibleRange> notifiedRange;

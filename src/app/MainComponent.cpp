@@ -139,8 +139,8 @@ MainComponent::MainComponent (juce::ApplicationCommandManager& commandManager)
         overview.setVisibleRange (lanesView.getVisibleRange());
     };
     lanesView.onSeek = [this] (double seconds) { seekToTime (seconds); };
-    lanesView.onLayoutChanged = [this] (const Layout& layout, const std::vector<TextSign>& signs) { setScoreContent (layout, signs); };
-    lanesView.onTextSignsChanged = [this] (const std::vector<TextSign>& signs)
+    lanesView.onLayoutChanged = [this] (const Layout& layout, const std::vector<Sign>& signs) { setScoreContent (layout, signs); };
+    lanesView.onSignsChanged = [this] (const std::vector<Sign>& signs)
     {
         if (const auto* score = getScore())
             setScoreContent (score->layout, signs);
@@ -289,9 +289,9 @@ void MainComponent::applyScoreContent()
     const auto& layout = score != nullptr ? score->layout : preferences.defaultLayout;
     lanesView.setLayout (layout);
     if (score != nullptr)
-        lanesView.setTextSigns (score->textSigns);
+        lanesView.setSigns (score->signs);
     else
-        lanesView.setTextSigns ({});
+        lanesView.setSigns ({});
     overview.setAmplitudeScale (layout.getAmplitudeScale(), layout.getDecibelFloor());
     overview.setFrequencyScale (layout.getFrequencyScale());
 }
@@ -299,18 +299,18 @@ void MainComponent::applyScoreContent()
 void MainComponent::setScoreLayout (const Layout& layout)
 {
     if (const auto* score = getScore())
-        setScoreContent (layout, score->textSigns);
+        setScoreContent (layout, score->signs);
 }
 
-void MainComponent::setScoreContent (const Layout& layout, const std::vector<TextSign>& signs)
+void MainComponent::setScoreContent (const Layout& layout, const std::vector<Sign>& signs)
 {
     auto* score = getScore();
 
-    if (score == nullptr || (score->layout == layout && score->textSigns == signs))
+    if (score == nullptr || (score->layout == layout && score->signs == signs))
         return;
 
     score->layout = layout;
-    score->textSigns = signs;
+    score->signs = signs;
     applyScoreContent();
     projectChanged();
 }

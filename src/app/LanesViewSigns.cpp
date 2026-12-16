@@ -14,6 +14,7 @@ constexpr int pointRadius = 5;
 constexpr int pointGap = pointRadius + 3;
 constexpr int endHandleSize = 9;
 constexpr int intervalLineHeight = 2;
+constexpr double pointShapeHalfWidthShare = 0.18;
 
 juce::Font signFont (const TextSign& sign, int laneHeight)
 {
@@ -21,23 +22,23 @@ juce::Font signFont (const TextSign& sign, int laneHeight)
     return juce::Font (juce::FontOptions (std::min ((float) laneHeight, std::max (8.0f, height))));
 }
 
-juce::Rectangle<int> signLabelBounds (const TextSign& sign, const juce::Font& font,
-                                      juce::Rectangle<int> area, juce::Point<int> anchor)
+juce::Rectangle<int> signLabelBounds (const TextSign& text, const juce::Font& font,
+                                      juce::Rectangle<int> area, juce::Point<int> anchor, bool timed)
 {
-    if (sign.text.isEmpty())
+    if (text.text.isEmpty())
         return {};
 
-    const auto preferredWidth = juce::GlyphArrangement::getStringWidthInt (font, sign.text) + 2 * textPadding;
+    const auto preferredWidth = juce::GlyphArrangement::getStringWidthInt (font, text.text) + 2 * textPadding;
     const auto fontHeight = juce::roundToInt (font.getHeight());
     auto height = std::min (area.getHeight(), fontHeight + 4);
-    const auto horizontalGap = sign.timing.endSeconds ? 0 : pointGap;
+    const auto horizontalGap = timed ? 0 : pointGap;
     const auto spaceToRight = area.getRight() - anchor.x - horizontalGap;
     const auto spaceToLeft = anchor.x - horizontalGap - area.getX();
     const auto labelOnLeft = preferredWidth > spaceToRight && spaceToLeft > spaceToRight;
     const auto width = std::clamp (labelOnLeft ? spaceToLeft : spaceToRight, 0, preferredWidth);
     const auto x = labelOnLeft ? anchor.x - horizontalGap - width : anchor.x + horizontalGap;
     auto labelTop = anchor.y - height / 2;
-    if (sign.timing.endSeconds)
+    if (timed)
     {
         const auto above = anchor.y - area.getY();
         const auto below = area.getBottom() - anchor.y - intervalLineHeight;
@@ -60,8 +61,8 @@ juce::Rectangle<int> pointBounds (juce::Point<int> anchor)
     return juce::Rectangle<int> (2 * pointRadius + 3, 2 * pointRadius + 3).withCentre (anchor);
 }
 
-void drawSignLabel (juce::Graphics& g, Lane& lane, const TextSign& sign, const juce::Font& font,
-                    juce::Rectangle<int> label, bool selected)
+void drawSignLabel (juce::Graphics& g, Lane& lane, const TextSign& text, ArgbColour colour,
+                    const juce::Font& font, juce::Rectangle<int> label, bool selected)
 {
     if (! label.isEmpty() && g.clipRegionIntersects (label))
     {
@@ -81,9 +82,9 @@ void drawSignLabel (juce::Graphics& g, Lane& lane, const TextSign& sign, const j
             g.drawRoundedRectangle (label.toFloat().reduced (0.5f), 3.0f, 1.0f);
         }
 
-        g.setColour (juce::Colour (sign.colour));
+        g.setColour (juce::Colour (colour));
         g.setFont (font);
-        g.drawText (sign.text, label.reduced (textPadding, 0), juce::Justification::centredLeft, true);
+        g.drawText (text.text, label.reduced (textPadding, 0), juce::Justification::centredLeft, true);
     }
 }
 
@@ -105,51 +106,141 @@ void drawDiamond (juce::Graphics& g, juce::Point<int> anchor)
     g.strokePath (diamond, juce::PathStrokeType (1.5f));
 }
 
-class TextSignEditor final : public juce::Component,
-                            private juce::ChangeListener
+juce::Point<int> separateEndHandle (juce::Point<int> end, juce::Rectangle<int> lane)
+{
+    const auto above = end.y - lane.getY();
+    const auto below = lane.getBottom() - 1 - end.y;
+    end.y += above > below ? -std::min (above, 2 * pointGap) : std::min (below, 2 * pointGap);
+    return end;
+}
+
+// Draw the visible portions of the four quarters. The curve coordinates stay close to the
+// view even when an endpoint is far outside it, and the closing edges fall outside the clip.
+void addVisibleEllipse (juce::Path& path, double left, double right, double clipLeft, double clipRight, float y, float yRadius)
+{
+    const auto width = right - left;
+    const auto middle = left + width * 0.5;
+    const auto first = std::max (left, clipLeft);
+    const auto last = std::min (right, clipRight);
+    if (first >= last)
+        return;
+
+    const auto addQuarter = [&] (double fromX, double toX, bool leftHalf, bool upper)
+    {
+        if (std::abs (fromX - toX) < 0.0001)
+            return;
+
+        const auto angleAt = [&] (double x)
+        {
+            const auto distance = leftHalf ? x - left : right - x;
+            return 2.0 * std::asin (std::sqrt (std::clamp (distance / width, 0.0, 0.5)));
+        };
+        const auto fromAngle = angleAt (fromX);
+        const auto toAngle = angleAt (toX);
+        const auto tangentScale = (4.0 / 3.0) * std::tan ((toAngle - fromAngle) * 0.25);
+        const auto radiusX = (leftHalf ? 0.5 : -0.5) * width;
+        const auto radiusY = upper ? -(double) yRadius : (double) yRadius;
+        const auto at = [&] (double x, double angle)
+        {
+            return juce::Point<float> { (float) x, y + (float) (radiusY * std::sin (angle)) };
+        };
+        const auto tangent = [&] (double angle)
+        {
+            return juce::Point<float> { (float) (radiusX * std::sin (angle) * tangentScale),
+                                       (float) (radiusY * std::cos (angle) * tangentScale) };
+        };
+        const auto from = at (fromX, fromAngle);
+        const auto to = at (toX, toAngle);
+        if (path.isEmpty())
+            path.startNewSubPath (from);
+        else if (path.getCurrentPosition() != from)
+            path.lineTo (from);
+        path.cubicTo (from + tangent (fromAngle), to - tangent (toAngle), to);
+    };
+
+    const auto split = std::clamp (middle, first, last);
+    addQuarter (first, split, true, true);
+    addQuarter (split, last, false, true);
+    addQuarter (last, split, false, false);
+    addQuarter (split, first, true, false);
+    path.closeSubPath();
+}
+
+struct ShapeChoice
+{
+    ShapeSign::Form form;
+    const char* name;
+};
+
+constexpr ShapeChoice shapeChoices[] {
+    { ShapeSign::Form::line, "Line" },
+    { ShapeSign::Form::arrow, "Arrow" },
+    { ShapeSign::Form::rectangle, "Rectangle" },
+    { ShapeSign::Form::ellipse, "Ellipse" },
+};
+
+class SignEditor final : public juce::Component,
+                         private juce::ChangeListener
 {
 public:
-    TextSignEditor (TextSign sign, bool editing)
+    SignEditor (Sign sign, bool editing)
         : draft (std::move (sign))
         , apply (editing ? "Apply" : "Add")
     {
         setOpaque (true);
 
-        addAndMakeVisible (text);
-        text.setName ("Text");
-        text.setTextToShowWhenEmpty ("Text", juce::Colours::lightgrey);
-        text.setText (draft.text, false);
-        text.onTextChange = [this]
+        if (const auto* appearance = std::get_if<TextSign> (&draft.appearance))
         {
-            apply.setEnabled (text.getText().trim().isNotEmpty());
-            onChange (readDraft());
-        };
-        text.onReturnKey = [this] { confirm(); };
-        text.onEscapeKey = [this] { onCancel(); };
+            addAndMakeVisible (text);
+            text.setName ("Text");
+            text.setTextToShowWhenEmpty ("Text", juce::Colours::lightgrey);
+            text.setText (appearance->text, false);
+            text.onTextChange = [this]
+            {
+                apply.setEnabled (text.getText().trim().isNotEmpty());
+                preview();
+            };
+            text.onReturnKey = [this] { confirm(); };
+            text.onEscapeKey = [this] { onCancel(); };
+            configureSlider (size, sizeLabel, "Size", TextSign::minimumSizePercent, TextSign::maximumSizePercent, appearance->sizePercent);
+            apply.setEnabled (appearance->text.trim().isNotEmpty());
+            setSize (280, 220);
+        }
+        else
+        {
+            const auto& shape = std::get<ShapeSign> (draft.appearance);
+            configureSlider (size, sizeLabel, "Stroke width", ShapeSign::minimumStrokePercent, ShapeSign::maximumStrokePercent, shape.strokePercent);
+            if (shape.isClosed())
+                configureSlider (geometry, geometryLabel, "Height", ShapeSign::minimumHeightPercent, ShapeSign::maximumHeightPercent, shape.heightPercent);
+            else
+                configureSlider (geometry, geometryLabel, "Slope", -ShapeSign::maximumSlopePercent, ShapeSign::maximumSlopePercent, shape.risePercent);
+
+            if (shape.form == ShapeSign::Form::arrow)
+            {
+                addAndMakeVisible (arrowheadLabel);
+                addAndMakeVisible (arrowhead);
+                arrowhead.setName ("Arrowhead");
+                arrowhead.addItem ("Start", 1);
+                arrowhead.addItem ("End", 2);
+                arrowhead.setSelectedId (shape.arrowhead == SignTiming::Endpoint::start ? 1 : 2, juce::dontSendNotification);
+                arrowhead.onChange = [this] { preview(); };
+            }
+            setSize (280, arrowhead.isVisible() ? 246 : 216);
+        }
 
         addAndMakeVisible (colourLabel);
         addAndMakeVisible (colour);
         colour.setCurrentColour (juce::Colour (draft.colour), juce::dontSendNotification);
         colour.addChangeListener (this);
 
-        addAndMakeVisible (sizeLabel);
-        addAndMakeVisible (size);
-        size.setName ("Size");
-        size.setRange (TextSign::minimumSizePercent, TextSign::maximumSizePercent, 1);
-        size.setValue (draft.sizePercent, juce::dontSendNotification);
-        size.setTextValueSuffix (" %");
-        size.setTextBoxStyle (juce::Slider::TextBoxRight, false, 56, 24);
-        size.onValueChange = [this] { onChange (readDraft()); };
-
         addAndMakeVisible (apply);
         addAndMakeVisible (cancel);
-        apply.setEnabled (draft.text.trim().isNotEmpty());
         apply.onClick = [this] { confirm(); };
         cancel.onClick = [this] { onCancel(); };
-        setSize (280, 220);
+        resized();
     }
 
-    ~TextSignEditor() override
+    ~SignEditor() override
     {
         colour.removeChangeListener (this);
         if (onCancel != nullptr)
@@ -158,20 +249,43 @@ public:
 
     void focusText()
     {
-        text.grabKeyboardFocus();
-        text.selectAll();
+        if (text.isVisible())
+        {
+            text.grabKeyboardFocus();
+            text.selectAll();
+        }
     }
 
     void resized() override
     {
         auto area = getLocalBounds().reduced (8);
-        text.setBounds (area.removeFromTop (28));
-        area.removeFromTop (4);
+        if (text.isVisible())
+        {
+            text.setBounds (area.removeFromTop (28));
+            area.removeFromTop (4);
+        }
         colourLabel.setBounds (area.removeFromTop (20));
         colour.setBounds (area.removeFromTop (88));
+
         auto sizeRow = area.removeFromTop (30);
-        sizeLabel.setBounds (sizeRow.removeFromLeft (42));
+        const auto labelWidth = text.isVisible() ? 42 : 91;
+        sizeLabel.setBounds (sizeRow.removeFromLeft (labelWidth));
         size.setBounds (sizeRow);
+
+        if (geometry.isVisible())
+        {
+            auto geometryRow = area.removeFromTop (30);
+            geometryLabel.setBounds (geometryRow.removeFromLeft (labelWidth));
+            geometry.setBounds (geometryRow);
+        }
+
+        if (arrowhead.isVisible())
+        {
+            auto arrowheadRow = area.removeFromTop (30);
+            arrowheadLabel.setBounds (arrowheadRow.removeFromLeft (labelWidth));
+            arrowhead.setBounds (arrowheadRow.reduced (0, 3));
+        }
+
         auto buttons = area.removeFromBottom (26);
         apply.setBounds (buttons.removeFromRight (72));
         buttons.removeFromRight (8);
@@ -183,68 +297,110 @@ public:
         g.fillAll (findColour (juce::TextButton::buttonColourId).withAlpha (1.0f));
     }
 
-    std::function<void (TextSign)> onChange;
-    std::function<void (TextSign)> onConfirm;
+    std::function<void (Sign)> onChange;
+    std::function<void (Sign)> onConfirm;
     std::function<void()> onCancel;
 
 private:
-    void changeListenerCallback (juce::ChangeBroadcaster*) override
+    void configureSlider (juce::Slider& slider, juce::Label& label, const juce::String& name, int min, int max, int value)
     {
-        onChange (readDraft());
+        addAndMakeVisible (label);
+        label.setText (name, juce::dontSendNotification);
+        addAndMakeVisible (slider);
+        slider.setName (name);
+        slider.setRange (min, max, 1);
+        slider.setValue (value, juce::dontSendNotification);
+        slider.setTextValueSuffix (" %");
+        slider.setTextBoxStyle (juce::Slider::TextBoxRight, false, 56, 24);
+        slider.onValueChange = [this] { preview(); };
     }
 
-    TextSign readDraft() const
+    void changeListenerCallback (juce::ChangeBroadcaster*) override { preview(); }
+
+    void preview()
+    {
+        if (onChange != nullptr)
+            onChange (readDraft());
+    }
+
+    Sign readDraft() const
     {
         auto sign = draft;
-        sign.text = text.getText().trim();
         sign.colour = colour.getCurrentColour().getARGB();
-        sign.sizePercent = (int) size.getValue();
+        if (auto* appearance = std::get_if<TextSign> (&sign.appearance))
+            *appearance = { text.getText().trim(), (int) size.getValue() };
+        else
+        {
+            auto& shape = std::get<ShapeSign> (sign.appearance);
+            shape.strokePercent = (int) size.getValue();
+            if (shape.isClosed())
+                shape.heightPercent = (int) geometry.getValue();
+            else
+                shape.risePercent = (int) geometry.getValue();
+            if (arrowhead.isVisible())
+                shape.arrowhead = arrowhead.getSelectedId() == 1 ? SignTiming::Endpoint::start : SignTiming::Endpoint::end;
+        }
         return sign;
     }
 
     void confirm()
     {
-        if (auto sign = readDraft(); sign.text.isNotEmpty())
-            onConfirm (std::move (sign));
+        if (apply.isEnabled())
+            onConfirm (readDraft());
     }
 
-    const TextSign draft;
+    const Sign draft;
     juce::TextEditor text;
     juce::Label colourLabel { {}, "Colour" };
     juce::ColourSelector colour { juce::ColourSelector::showColourAtTop | juce::ColourSelector::showColourspace, 2, 4 };
-    juce::Label sizeLabel { {}, "Size" };
+    juce::Label sizeLabel, geometryLabel;
     juce::Slider size { juce::Slider::LinearHorizontal, juce::Slider::TextBoxRight };
+    juce::Slider geometry { juce::Slider::LinearHorizontal, juce::Slider::TextBoxRight };
+    juce::Label arrowheadLabel { {}, "Arrowhead" };
+    juce::ComboBox arrowhead;
     juce::TextButton apply;
     juce::TextButton cancel { "Cancel" };
 };
 } // namespace
 
-void LanesView::setTextSigns (const std::vector<TextSign>& signs)
+void LanesView::setSigns (const std::vector<Sign>& newSigns)
 {
-    if (textSigns == signs)
+    if (signs == newSigns)
         return;
 
     finishSignDrag (false);
     ++sheetRevision;
-    closeTextSignEditor();
-    textSigns = signs;
+    closeSignEditor();
+    signs = newSigns;
     selectedSign.reset();
     repaint();
 }
 
-std::optional<LanesView::SignPlacement> LanesView::signPlacement (const TextSign& sign) const
+std::optional<LanesView::SignPlacement> LanesView::signPlacement (const Sign& sign, bool selected) const
 {
     const auto& range = lanes.getVisibleRange();
     const auto start = sign.timing.startSeconds;
     const auto end = sign.timing.getEnd();
-    if (! range || end < range->getStart() || start > range->getEnd() || sign.laneIndex >= laneList.size())
+    if (! range || start > range->getSourceDuration() || sign.laneIndex >= laneList.size())
         return std::nullopt;
 
     const auto lane = laneList[sign.laneIndex]->getBounds();
     if (lane.isEmpty())
         return std::nullopt;
 
-    const auto font = signFont (sign, lane.getHeight());
+    if (const auto* shape = std::get_if<ShapeSign> (&sign.appearance))
+    {
+        const auto pointMargin = lane.getHeight() * pointShapeHalfWidthShare / lane.getWidth() * range->getLength();
+        const auto margin = sign.timing.endSeconds ? 0.0 : pointMargin;
+        if (end < range->getStart() - margin || start > range->getEnd() + margin)
+            return std::nullopt;
+
+        return shapePlacement (sign, *shape, *range, lane, selected);
+    }
+
+    if (end < range->getStart() || start > range->getEnd())
+        return std::nullopt;
+
     const auto xAt = [&] (double seconds)
     {
         const auto fraction = std::clamp (range->fractionOf (seconds), 0.0, 1.0);
@@ -252,9 +408,14 @@ std::optional<LanesView::SignPlacement> LanesView::signPlacement (const TextSign
     };
     const auto y = lane.getY() + std::min (lane.getHeight() - 1, juce::roundToInt (sign.heightShare * lane.getHeight()));
     const juce::Point<int> anchor { xAt (start), y };
-    SignPlacement placement { anchor, signLabelBounds (sign, font, lane, anchor), {}, {}, {} };
 
-    if (! sign.timing.endSeconds)
+    const auto& text = std::get<TextSign> (sign.appearance);
+    const auto timed = sign.timing.endSeconds.has_value();
+    SignPlacement placement;
+    placement.anchor = anchor;
+    placement.label = signLabelBounds (text, signFont (text, lane.getHeight()), lane, anchor, timed);
+
+    if (! timed)
     {
         placement.endHandle = anchor;
         return placement;
@@ -267,44 +428,166 @@ std::optional<LanesView::SignPlacement> LanesView::signPlacement (const TextSign
 
     if (range->contains (end))
     {
-        auto endY = y;
-        if (placement.startHandle && endX - anchor.x < pointGap + endHandleSize / 2)
-        {
-            // Separate the handles vertically when a short interval puts them at nearly the same x.
-            const auto above = y - lane.getY();
-            const auto below = lane.getBottom() - 1 - y;
-            endY += above > below ? -std::min (above, 2 * pointGap) : std::min (below, 2 * pointGap);
-        }
-        placement.endHandle = juce::Point<int> (endX, endY);
+        const juce::Point<int> handle { endX, y };
+        // Separate the handles vertically when a short interval puts them at nearly the same x.
+        placement.endHandle = placement.startHandle && endX - anchor.x < pointGap + endHandleSize / 2
+                                  ? separateEndHandle (handle, lane) : handle;
     }
 
     return placement;
 }
 
-void LanesView::paintTextSigns (juce::Graphics& g, size_t laneIndex) const
+LanesView::SignPlacement LanesView::shapePlacement (const Sign& sign, const ShapeSign& shape, const VisibleRange& range,
+                                                   juce::Rectangle<int> lane, bool selected) const
+{
+    SignPlacement placement;
+    const auto area = lane.toFloat();
+    const auto height = area.getHeight();
+    const auto timed = sign.timing.endSeconds.has_value();
+    const auto xAt = [&] (double time)
+    {
+        // Preserve the projection for long intervals. Saturate only values that could overflow the geometry.
+        return area.getX() + std::clamp (range.fractionOf (time) * area.getWidth(), -1e100, 1e100);
+    };
+    const auto start = xAt (sign.timing.startSeconds);
+    const auto pointHalfWidth = height * pointShapeHalfWidthShare;
+    const auto left = timed ? start : start - pointHalfWidth;
+    const auto right = timed ? xAt (sign.timing.getEnd()) : start + pointHalfWidth;
+    const auto width = std::max (0.5, right - left);
+    const auto requestedStroke = std::max (1.0f, height * (float) shape.strokePercent / 100.0f);
+    const auto stroke = std::min ({ height, requestedStroke, (float) (width * 0.5) });
+    const auto arrow = shape.form == ShapeSign::Form::arrow;
+    const auto headLength = std::min (width * 0.6, (double) std::max (3.0f * stroke, height * 0.08f));
+    const auto headHalfWidth = headLength * 0.5;
+    const auto rise = height * (float) shape.risePercent / 100.0f;
+    const auto halfHeight = shape.isClosed() ? std::min (height - stroke, height * (float) shape.heightPercent / 100.0f) * 0.5f
+                                             : std::abs (rise) * 0.5f;
+    // Keep the entire shape in the Lane when its preferred centre is near an edge.
+    const auto inset = std::min (height * 0.5f, halfHeight + std::max (stroke * 0.5f, arrow ? (float) headHalfWidth : 0.0f));
+    const auto centre = std::clamp (area.getY() + height * (float) sign.heightShare, area.getY() + inset, area.getBottom() - inset);
+    const auto bleed = std::max (8.0, headLength + stroke);
+    const auto clipLeft = area.getX() - bleed;
+    const auto clipRight = area.getRight() + bleed;
+    placement.strokeWidth = stroke;
+
+    const auto pathLeft = left + (double) stroke * 0.5;
+    const auto pathRight = left + width - (double) stroke * 0.5;
+    auto leftY = centre;
+    auto rightY = centre;
+    if (shape.isClosed())
+    {
+        if (shape.form == ShapeSign::Form::ellipse)
+            addVisibleEllipse (placement.outline, pathLeft, pathRight, clipLeft, clipRight, centre, halfHeight);
+        else
+        {
+            const auto visibleLeft = std::max (pathLeft, clipLeft);
+            const auto visibleRight = std::min (pathRight, clipRight);
+            if (visibleRight > visibleLeft)
+                placement.outline.addRectangle ((float) visibleLeft, centre - halfHeight, (float) (visibleRight - visibleLeft), 2.0f * halfHeight);
+        }
+    }
+    else
+    {
+        leftY = centre + rise * 0.5f;
+        rightY = centre - rise * 0.5f;
+        juce::Point<double> from { pathLeft, leftY };
+        juce::Point<double> to { pathRight, rightY };
+
+        if (arrow && from != to)
+        {
+            const auto atStart = shape.arrowhead == SignTiming::Endpoint::start;
+            auto& tip = atStart ? from : to;
+            if (tip.x >= clipLeft && tip.x <= clipRight)
+            {
+                const auto towardTip = tip - (atStart ? to : from);
+                const auto length = std::hypot (towardTip.x, towardTip.y);
+                const auto unit = towardTip / length;
+                const auto base = tip - unit * std::min (length * 0.8, headLength);
+                const juce::Point<double> side { -unit.y * headHalfWidth, unit.x * headHalfWidth };
+                placement.arrowhead.addTriangle (tip.toFloat(), (base + side).toFloat(), (base - side).toFloat());
+                tip = base;
+            }
+        }
+
+        const auto firstX = std::max (from.x, clipLeft);
+        const auto lastX = std::min (to.x, clipRight);
+        if (lastX > firstX)
+        {
+            const auto yAt = [&] (double x) { return (float) std::lerp (from.y, to.y, (x - from.x) / (to.x - from.x)); };
+            placement.outline.startNewSubPath ((float) firstX, yAt (firstX));
+            placement.outline.lineTo ((float) lastX, yAt (lastX));
+        }
+    }
+
+    const auto handleAt = [&] (double x, float y)
+    {
+        const auto pixelX = std::clamp (juce::roundToInt (x), lane.getX(), lane.getRight() - 1);
+        const auto pixelY = std::clamp (juce::roundToInt (y), lane.getY(), lane.getBottom() - 1);
+        return juce::Point<int> { pixelX, pixelY };
+    };
+    placement.anchor = handleAt (std::clamp (start, (double) area.getX(), (double) area.getRight()), centre);
+
+    if (selected)
+    {
+        if (! timed && range.contains (sign.timing.startSeconds))
+            placement.endHandle = placement.anchor;
+        if (timed)
+        {
+            if (range.contains (sign.timing.startSeconds))
+                placement.startHandle = handleAt (left, leftY);
+            if (range.contains (sign.timing.getEnd()))
+            {
+                const auto end = handleAt (right, rightY);
+                placement.endHandle = placement.startHandle && pointBounds (*placement.startHandle).intersects (pointBounds (end))
+                                          ? separateEndHandle (end, lane) : end;
+            }
+        }
+    }
+
+    return placement;
+}
+
+void LanesView::paintSigns (juce::Graphics& g, size_t laneIndex) const
 {
     auto& lane = *laneList[laneIndex];
 
-    const auto paintSign = [&] (const TextSign& sign, bool selected)
+    const auto paintSign = [&] (const Sign& sign, bool selected)
     {
         if (sign.laneIndex != laneIndex)
             return;
 
-        const auto placement = signPlacement (sign);
+        const auto placement = signPlacement (sign, selected);
         if (! placement)
             return;
 
         const auto origin = lane.getPosition();
         const auto line = placement->intervalLine - origin;
-        if (sign.timing.endSeconds)
+        const auto colour = juce::Colour (sign.colour);
+        const auto* text = std::get_if<TextSign> (&sign.appearance);
+        if (text != nullptr)
         {
-            g.setColour (juce::Colour (0xff202020));
-            g.fillRect (line.expanded (0, 1));
-            g.setColour (juce::Colour (sign.colour));
-            g.fillRect (line);
-        }
+            if (sign.timing.endSeconds)
+            {
+                g.setColour (juce::Colour (0xff202020));
+                g.fillRect (line.expanded (0, 1));
+                g.setColour (colour);
+                g.fillRect (line);
+            }
 
-        drawSignLabel (g, lane, sign, signFont (sign, lane.getHeight()), placement->label - origin, selected);
+            drawSignLabel (g, lane, *text, sign.colour, signFont (*text, lane.getHeight()), placement->label - origin, selected);
+        }
+        else
+        {
+            const auto toLane = juce::AffineTransform::translation (-origin.toFloat());
+            if (selected)
+            {
+                g.setColour (juce::Colour (0xff202020));
+                g.strokePath (placement->outline, juce::PathStrokeType (placement->strokeWidth + 2.0f), toLane);
+            }
+            g.setColour (colour);
+            g.strokePath (placement->outline, juce::PathStrokeType (placement->strokeWidth), toLane);
+            g.fillPath (placement->arrowhead, toLane);
+        }
 
         if (placement->startHandle)
             drawDiamond (g, *placement->startHandle - origin);
@@ -313,8 +596,11 @@ void LanesView::paintTextSigns (juce::Graphics& g, size_t laneIndex) const
             const auto end = *placement->endHandle - origin;
             if (sign.timing.endSeconds)
             {
-                g.setColour (juce::Colour (sign.colour));
-                g.drawVerticalLine (end.x, (float) std::min (end.y, line.getY()), (float) std::max (end.y, line.getBottom()));
+                if (text != nullptr)
+                {
+                    g.setColour (colour);
+                    g.drawVerticalLine (end.x, (float) std::min (end.y, line.getY()), (float) std::max (end.y, line.getBottom()));
+                }
                 const auto handle = juce::Rectangle<int> (endHandleSize, endHandleSize).withCentre (end);
                 g.setColour (juce::Colours::white);
                 g.fillRect (handle);
@@ -326,33 +612,34 @@ void LanesView::paintTextSigns (juce::Graphics& g, size_t laneIndex) const
         }
     };
 
-    for (size_t i = 0; i < textSigns.size(); ++i)
+    for (size_t i = 0; i < signs.size(); ++i)
     {
         if (signDrag && signDrag->index == i)
         {
-            auto sign = textSigns[i];
+            auto sign = signs[i];
             sign.timing = signDrag->timing;
             paintSign (sign, true);
         }
         else
-            paintSign (textSignEdit && textSignEdit->index == i ? textSignEdit->draft : textSigns[i], selectedSign == i);
+            paintSign (signEdit && signEdit->index == i ? signEdit->draft : signs[i], selectedSign == i);
     }
 
-    if (textSignEdit && ! textSignEdit->index.has_value())
-        paintSign (textSignEdit->draft, true);
+    if (signEdit && ! signEdit->index.has_value())
+        paintSign (signEdit->draft, true);
 }
 
 std::optional<LanesView::SignHit> LanesView::signAt (juce::Point<float> position) const
 {
     // The last Sign drawn is on top at an overlap.
-    for (size_t i = textSigns.size(); i > 0; --i)
+    for (size_t i = signs.size(); i > 0; --i)
     {
-        const auto& sign = textSigns[i - 1];
-        const auto placement = signPlacement (sign);
+        const auto& sign = signs[i - 1];
+        const auto placement = signPlacement (sign, selectedSign == i - 1);
         if (! placement || ! laneList[sign.laneIndex]->getBounds().toFloat().contains (position))
             continue;
 
         const auto isOver = [&] (const auto& handle) { return handle && pointBounds (*handle).toFloat().contains (position); };
+        const auto* shape = std::get_if<ShapeSign> (&sign.appearance);
         const auto overStart = isOver (placement->startHandle);
         const auto overEnd = isOver (placement->endHandle);
         if (overStart && (! overEnd || position.getDistanceSquaredFrom (placement->startHandle->toFloat())
@@ -360,8 +647,23 @@ std::optional<LanesView::SignHit> LanesView::signAt (juce::Point<float> position
             return SignHit { i - 1, SignTiming::Endpoint::start };
         if (overEnd)
             return SignHit { i - 1, SignTiming::Endpoint::end };
-        if (placement->label.toFloat().contains (position)
-            || (sign.timing.endSeconds && placement->intervalLine.expanded (0, 4).toFloat().contains (position)))
+        if (shape != nullptr)
+        {
+            if (placement->arrowhead.contains (position)
+                || (shape->isClosed() && placement->outline.contains (position)))
+                return SignHit { i - 1, std::nullopt };
+
+            const auto hitWidth = placement->strokeWidth + 8.0f;
+            if (placement->outline.getBounds().expanded (hitWidth * 0.5f).contains (position))
+            {
+                juce::Path hitArea;
+                juce::PathStrokeType (hitWidth).createStrokedPath (hitArea, placement->outline);
+                if (hitArea.contains (position))
+                    return SignHit { i - 1, std::nullopt };
+            }
+        }
+        else if (placement->label.toFloat().contains (position)
+                 || (sign.timing.endSeconds && placement->intervalLine.expanded (0, 4).toFloat().contains (position)))
             return SignHit { i - 1, std::nullopt };
     }
 
@@ -371,9 +673,9 @@ std::optional<LanesView::SignHit> LanesView::signAt (juce::Point<float> position
 void LanesView::startSignDrag (size_t index, SignTiming::Endpoint endpoint, float x)
 {
     endDrag();
-    closeTextSignEditor();
+    closeSignEditor();
     selectSign (index);
-    signDrag = SignDrag { index, endpoint, x, textSigns[index].timing };
+    signDrag = SignDrag { index, endpoint, x, signs[index].timing };
     change ([] (Lanes& shared) { shared.setFollowSuspended (true); });
 }
 
@@ -384,7 +686,7 @@ void LanesView::dragSign (float x)
         return;
 
     auto& drag = *signDrag;
-    const auto& original = textSigns[drag.index].timing;
+    const auto& original = signs[drag.index].timing;
     const auto delta = x - drag.startX;
     const auto secondsPerPixel = range->getLength() / getWidth();
     auto seconds = original.getTime (drag.endpoint) + delta * secondsPerPixel;
@@ -397,7 +699,7 @@ void LanesView::dragSign (float x)
         seconds = otherTime;
 
     drag.timing = original.withEndpoint (drag.endpoint, seconds, range->getSourceDuration());
-    laneList[textSigns[drag.index].laneIndex]->repaint();
+    laneList[signs[drag.index].laneIndex]->repaint();
 }
 
 void LanesView::finishSignDrag (bool commit)
@@ -407,7 +709,7 @@ void LanesView::finishSignDrag (bool commit)
 
     const auto drag = *signDrag;
     signDrag.reset();
-    auto& sign = textSigns[drag.index];
+    auto& sign = signs[drag.index];
     const auto changed = commit && drag.timing != sign.timing;
     if (changed)
     {
@@ -417,8 +719,8 @@ void LanesView::finishSignDrag (bool commit)
 
     repaint();
     change ([] (Lanes& shared) { shared.setFollowSuspended (false); });
-    if (changed && onTextSignsChanged != nullptr)
-        onTextSignsChanged (textSigns);
+    if (changed && onSignsChanged != nullptr)
+        onSignsChanged (signs);
 }
 
 void LanesView::selectSign (std::optional<size_t> index)
@@ -438,9 +740,9 @@ void LanesView::showSignMenu (const juce::MouseEvent& event, std::optional<size_
     if (lane == laneList.end() || ! time.has_value())
         return;
 
-    TextSign draft;
+    Sign draft;
     if (index.has_value())
-        draft = textSigns[*index];
+        draft = signs[*index];
     else
     {
         draft.laneIndex = (size_t) std::distance (laneList.begin(), lane);
@@ -451,101 +753,129 @@ void LanesView::showSignMenu (const juce::MouseEvent& event, std::optional<size_
     setFollowing (false);
     selectSign (index);
     juce::PopupMenu menu;
-    menu.addItem (1, index.has_value() ? "Edit Text Sign..." : "Text");
+    if (index)
+    {
+        if (const auto* shape = std::get_if<ShapeSign> (&draft.appearance))
+            for (const auto& choice : shapeChoices)
+                if (choice.form == shape->form)
+                    menu.addItem (1, "Edit " + juce::String (choice.name) + " Sign...");
+        if (std::holds_alternative<TextSign> (draft.appearance))
+            menu.addItem (1, "Edit Text Sign...");
+    }
+    else
+    {
+        menu.addItem (1, "Text");
+        for (size_t i = 0; i < std::size (shapeChoices); ++i)
+            menu.addItem ((int) i + 2, shapeChoices[i].name);
+    }
     const auto anchor = event.getPosition();
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea (juce::Rectangle<int> (1, 1).withPosition (event.getScreenPosition())),
-                        [safeThis = juce::Component::SafePointer (this), draft, index, anchor, revision = sheetRevision] (int result)
+                        [safeThis = juce::Component::SafePointer (this), draft, index, anchor, revision = sheetRevision] (int result) mutable
                         {
-                            if (result == 1 && safeThis != nullptr && safeThis->sheetRevision == revision)
-                                safeThis->showTextSignEditor (draft, index, anchor);
+                            if (result == 0 || safeThis == nullptr || safeThis->sheetRevision != revision)
+                                return;
+
+                            if (result >= 2)
+                                draft.appearance = ShapeSign { shapeChoices[(size_t) result - 2].form };
+                            safeThis->showSignEditor (std::move (draft), index, anchor);
                         });
 }
 
-void LanesView::showTextSignEditor (TextSign draft, std::optional<size_t> index, juce::Point<int> anchor)
+void LanesView::showSignEditor (Sign draft, std::optional<size_t> index, juce::Point<int> anchor)
 {
-    closeTextSignEditor();
-    const auto id = ++lastTextSignEditId;
-    auto content = std::make_unique<TextSignEditor> (draft, index.has_value());
-    textSignEdit = TextSignEdit { std::move (draft), index, id };
+    closeSignEditor();
+    const auto id = ++lastSignEditId;
+    auto content = std::make_unique<SignEditor> (draft, index.has_value());
+    signEdit = SignEdit { std::move (draft), index, id };
     const auto safeThis = juce::Component::SafePointer (this);
-    content->onChange = [safeThis, id] (TextSign sign)
+    content->onChange = [safeThis, id] (Sign sign)
     {
-        if (safeThis == nullptr || ! safeThis->textSignEdit || safeThis->textSignEdit->id != id)
+        if (safeThis == nullptr || ! safeThis->signEdit || safeThis->signEdit->id != id)
             return;
 
-        const auto textChanged = safeThis->textSignEdit->draft.text != sign.text;
-        safeThis->textSignEdit->draft = std::move (sign);
+        const auto* text = std::get_if<TextSign> (&sign.appearance);
+        const auto textChanged = text != nullptr && std::get<TextSign> (safeThis->signEdit->draft.appearance).text != text->text;
+        safeThis->signEdit->draft = std::move (sign);
         if (textChanged)
-            safeThis->positionTextSignEditor();
+            safeThis->positionSignEditor();
         safeThis->repaint();
     };
     content->onCancel = [safeThis, id]
     {
         if (safeThis != nullptr)
-            safeThis->closeTextSignEditor (id);
+            safeThis->closeSignEditor (id);
     };
-    content->onConfirm = [safeThis, id, index, revision = sheetRevision] (TextSign sign)
+    content->onConfirm = [safeThis, id, index, revision = sheetRevision] (Sign sign)
     {
-        if (safeThis == nullptr || ! safeThis->textSignEdit || safeThis->textSignEdit->id != id
+        if (safeThis == nullptr || ! safeThis->signEdit || safeThis->signEdit->id != id
             || safeThis->sheetRevision != revision)
             return;
 
         if (index.has_value())
-            safeThis->textSigns[*index] = std::move (sign);
+            safeThis->signs[*index] = std::move (sign);
         else
-            safeThis->textSigns.push_back (std::move (sign));
+            safeThis->signs.push_back (std::move (sign));
 
         ++safeThis->sheetRevision;
-        safeThis->selectedSign = index.value_or (safeThis->textSigns.size() - 1);
-        safeThis->closeTextSignEditor (id);
-        if (safeThis->onTextSignsChanged != nullptr)
-            safeThis->onTextSignsChanged (safeThis->textSigns);
+        safeThis->selectedSign = index.value_or (safeThis->signs.size() - 1);
+        safeThis->closeSignEditor (id);
+        if (safeThis->onSignsChanged != nullptr)
+            safeThis->onSignsChanged (safeThis->signs);
     };
 
     auto* editor = content.get();
-    textSignEditor = &juce::CallOutBox::launchAsynchronously (std::move (content), juce::Rectangle<int> (1, 1).withPosition (anchor), this);
-    positionTextSignEditor();
+    signEditor = &juce::CallOutBox::launchAsynchronously (std::move (content), juce::Rectangle<int> (1, 1).withPosition (anchor), this);
+    positionSignEditor();
     repaint();
     editor->focusText();
 }
 
-void LanesView::positionTextSignEditor()
+void LanesView::positionSignEditor()
 {
-    if (textSignEditor == nullptr || ! textSignEdit)
+    if (signEditor == nullptr || ! signEdit)
         return;
 
-    auto sign = textSignEdit->draft;
-    const auto placement = signPlacement (sign);
+    const auto& sign = signEdit->draft;
+    const auto placement = signPlacement (sign, true);
     if (! placement)
         return;
 
     auto target = pointBounds (placement->anchor);
     // Reserve room for the label throughout a slider drag, including if it flips across its anchor.
-    if (sign.text.isNotEmpty())
+    const auto lane = laneList[sign.laneIndex]->getBounds();
+    if (const auto* text = std::get_if<TextSign> (&sign.appearance))
     {
-        const auto lane = laneList[sign.laneIndex]->getBounds();
-        for (sign.sizePercent = TextSign::minimumSizePercent; sign.sizePercent <= TextSign::maximumSizePercent; ++sign.sizePercent)
+        if (text->text.isNotEmpty())
         {
-            const auto font = signFont (sign, lane.getHeight());
-            target = target.getUnion (signLabelBounds (sign, font, lane, placement->anchor));
+            auto previewText = *text;
+            for (previewText.sizePercent = TextSign::minimumSizePercent; previewText.sizePercent <= TextSign::maximumSizePercent; ++previewText.sizePercent)
+            {
+                const auto font = signFont (previewText, lane.getHeight());
+                target = target.getUnion (signLabelBounds (previewText, font, lane, placement->anchor, sign.timing.endSeconds.has_value()));
+            }
         }
     }
+    else
+    {
+        const auto outline = placement->outline.getBounds().expanded (placement->strokeWidth * 0.5f);
+        target = target.getUnion (outline.getIntersection (lane.toFloat()).getSmallestIntegerContainer());
+    }
 
-    const auto editorBounds = textSignEditor->getBounds();
-    if (editorBounds.reduced (textSignEditor->getBorderSize()).intersects (target) || ! getLocalBounds().contains (editorBounds))
-        textSignEditor->updatePosition (target, getLocalBounds());
+    const auto editorBounds = signEditor->getBounds();
+    if (editorBounds.reduced (signEditor->getBorderSize()).intersects (target) || ! getLocalBounds().contains (editorBounds))
+        signEditor->updatePosition (target, getLocalBounds());
 }
 
-void LanesView::closeTextSignEditor (std::optional<size_t> id)
+void LanesView::closeSignEditor (std::optional<size_t> id)
 {
-    if (! textSignEdit || (id.has_value() && textSignEdit->id != *id))
+    if (! signEdit || (id.has_value() && signEdit->id != *id))
         return;
 
-    textSignEdit.reset();
-    if (textSignEditor != nullptr && textSignEditor->isCurrentlyModal (false))
-        textSignEditor->dismiss();
+    signEdit.reset();
+    if (signEditor != nullptr && signEditor->isCurrentlyModal (false))
+        signEditor->dismiss();
 
-    textSignEditor = nullptr;
+    signEditor = nullptr;
     repaint();
 }
 } // namespace diffuscore

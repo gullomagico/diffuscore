@@ -108,10 +108,46 @@ TEST_CASE ("Saving and reopening a Project preserves the exact times of point an
     REQUIRE (reopened.project.has_value());
     CHECK (*reopened.project == *opened.project);
 
-    const auto& signs = reopened.project->scores.at (0).textSigns;
+    const auto& signs = reopened.project->scores.at (0).signs;
     REQUIRE (signs.size() == 2);
     CHECK (signs[0].timing == SignTiming { 1.123456789012345 });
     CHECK (signs[1].timing == SignTiming { 2.123456789012345, 19.987654321098766 });
+}
+
+TEST_CASE ("Saving and reopening a Project preserves point and timed shapes alongside Text Signs", "[project]")
+{
+    TestFolder test;
+    const auto file = test.folder.getChildFile ("Shapes.diffuscore");
+    REQUIRE (file.replaceWithText (R"(<DiffuScoreProject formatVersion="4">
+        <Sources><Source path="Sources/piece.wav" channels="2" sampleRate="48000" lengthInFrames="1440000"/></Sources>
+        <Scores><Score source="Sources/piece.wav"><Signs>
+            <ShapeSign form="line" lane="0" start="3.125" heightShare="0.75" colour="ffff0000" strokePercent="2" slopePercent="-25"/>
+            <TextSign lane="0" start="4" heightShare="0.5">Fade</TextSign>
+            <ShapeSign form="arrow" lane="1" start="5.125" end="12.75" heightShare="0.25" colour="ff00ff00" strokePercent="4" slopePercent="30" arrowhead="start"/>
+            <ShapeSign form="rectangle" lane="1" start="16.25" end="19.125" heightShare="0.875" colour="ff0000ff" strokePercent="3" heightPercent="45"/>
+            <ShapeSign form="ellipse" lane="0" start="22.5" heightShare="0.125" colour="ff00ffff" strokePercent="1" heightPercent="20"/>
+        </Signs></Score></Scores>
+    </DiffuScoreProject>)"));
+
+    const auto opened = readProject (file);
+    REQUIRE (opened.project.has_value());
+    REQUIRE (writeProject (*opened.project).wasOk());
+    const auto reopened = readProject (file);
+    REQUIRE (reopened.project.has_value());
+    CHECK (*reopened.project == *opened.project);
+    const auto xml = juce::parseXML (file);
+    REQUIRE (xml != nullptr);
+    CHECK (xml->getIntAttribute ("formatVersion") == 4);
+
+    const auto& signs = reopened.project->scores.at (0).signs;
+    const std::vector<Sign> expected {
+        { 0, { 3.125 }, 0.75, 0xffff0000, ShapeSign { ShapeSign::Form::line, 2, 20, -25 } },
+        { 0, { 4.0 }, 0.5, 0xffffffff, TextSign { "Fade" } },
+        { 1, { 5.125, 12.75 }, 0.25, 0xff00ff00, ShapeSign { ShapeSign::Form::arrow, 4, 20, 30, SignTiming::Endpoint::start } },
+        { 1, { 16.25, 19.125 }, 0.875, 0xff0000ff, ShapeSign { ShapeSign::Form::rectangle, 3, 45 } },
+        { 0, { 22.5 }, 0.125, 0xff00ffff, ShapeSign { ShapeSign::Form::ellipse, 1, 20 } },
+    };
+    CHECK (signs == expected);
 }
 
 TEST_CASE ("A Source added to a Project is a byte-for-byte copy of the original file, under its name, in Sources", "[project]")
