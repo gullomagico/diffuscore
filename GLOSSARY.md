@@ -23,7 +23,7 @@ _Avoid_: Setlist, project
 ## Scoring
 
 **Sign** _(planned)_:
-Anything the performer places on their Score to guide the diffusion, anchored at a time in the Source, in one Lane, at a height given as a share of that Lane's height. A Sign stays within its Lane and scales with it (see ADR-0010).
+A visual instruction in the performer's own notation, placed on their Score to guide the diffusion at an instant or over a time span in the Source (see ADR-0012). A Sign belongs to one Lane, is placed at a share of that Lane's height, and stays within the Lane and scales with it (see ADR-0010).
 _Avoid_: Mark, marker, symbol, annotation
 
 ## Modes
