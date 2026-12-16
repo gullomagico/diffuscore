@@ -139,7 +139,12 @@ MainComponent::MainComponent (juce::ApplicationCommandManager& commandManager)
         overview.setVisibleRange (lanesView.getVisibleRange());
     };
     lanesView.onSeek = [this] (double seconds) { seekToTime (seconds); };
-    lanesView.onLayoutChanged = [this] (const Layout& layout) { setScoreLayout (layout); };
+    lanesView.onLayoutChanged = [this] (const Layout& layout, const std::vector<TextSign>& signs) { setScoreContent (layout, signs); };
+    lanesView.onTextSignsChanged = [this] (const std::vector<TextSign>& signs)
+    {
+        if (const auto* score = getScore())
+            setScoreContent (score->layout, signs);
+    };
     lanesView.setLayoutEditable (isLayoutEditable());
     lanesView.onCanZoomChanged = [this] { commands.commandStatusChanged(); };
     lanesView.onFollowingChanged = [this] { commands.commandStatusChanged(); }; // updates the Follow button and menu tick
@@ -261,7 +266,7 @@ void MainComponent::applyPreferences()
     // Editor mode is the only mode so far; the Overview's analysis is shared by both. The Layout is the Score's.
     lanesView.setFollowStyle (preferences.editor.style, preferences.editor.playheadFraction);
     overview.setDrawnFrom (preferences.overviewDrawnFrom);
-    applyScoreLayout();
+    applyScoreContent();
 }
 
 bool MainComponent::isLayoutEditable() const noexcept
@@ -278,23 +283,35 @@ void MainComponent::setLayoutEditing (bool shouldEdit)
     commands.commandStatusChanged(); // updates the button and the menu tick
 }
 
-void MainComponent::applyScoreLayout()
+void MainComponent::applyScoreContent()
 {
-    const auto& layout = getScore() != nullptr ? getScore()->layout : preferences.defaultLayout;
+    const auto* score = getScore();
+    const auto& layout = score != nullptr ? score->layout : preferences.defaultLayout;
     lanesView.setLayout (layout);
+    if (score != nullptr)
+        lanesView.setTextSigns (score->textSigns);
+    else
+        lanesView.setTextSigns ({});
     overview.setAmplitudeScale (layout.getAmplitudeScale(), layout.getDecibelFloor());
     overview.setFrequencyScale (layout.getFrequencyScale());
 }
 
 void MainComponent::setScoreLayout (const Layout& layout)
 {
+    if (const auto* score = getScore())
+        setScoreContent (layout, score->textSigns);
+}
+
+void MainComponent::setScoreContent (const Layout& layout, const std::vector<TextSign>& signs)
+{
     auto* score = getScore();
 
-    if (score == nullptr || score->layout == layout)
+    if (score == nullptr || (score->layout == layout && score->textSigns == signs))
         return;
 
     score->layout = layout;
-    applyScoreLayout();
+    score->textSigns = signs;
+    applyScoreContent();
     projectChanged();
 }
 
@@ -878,7 +895,7 @@ void MainComponent::setProject (std::optional<Project> replacement)
     setSource (nullptr);
     project = std::move (replacement);
     savedProject = project.value_or (Project {});
-    applyScoreLayout();
+    applyScoreContent();
     projectChanged();
 }
 
@@ -1152,7 +1169,7 @@ void MainComponent::sourceAdded (juce::File original, SourceCopyResult copy, Sou
     else
         showWarning ("Can't save \"" + project->getName() + "\"", "The project file could not be written. Save the Project to keep \"" + added.fileName + "\" in it.");
 
-    applyScoreLayout();
+    applyScoreContent();
     setSource (std::move (load.source));
     projectChanged();
 

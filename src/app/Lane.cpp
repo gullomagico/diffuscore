@@ -356,8 +356,49 @@ void Lane::setFrequencyScale (FrequencyScale scale)
 
 void Lane::paint (juce::Graphics& g)
 {
-    g.fillAll (waveformColours::background);
+    paintBackground (g);
 
+    if (paintSheet != nullptr)
+        paintSheet (g);
+}
+
+void Lane::paintBlurredBackground (juce::Graphics& g, juce::Rectangle<int> area)
+{
+    const auto visible = area.getIntersection (g.getClipBounds());
+    if (visible.isEmpty())
+        return;
+
+    // Sample just the damaged part of the label and the pixels needed by its blur.
+    // Use the display scale so the offscreen paint can reuse the Layers' images.
+    const auto scale = g.getInternalContext().getPhysicalPixelScaleFactor();
+    const auto radius = std::max (1, juce::roundToInt (3.0f * scale));
+    const auto pixels = (visible.toFloat() * scale).getSmallestIntegerContainer();
+    const auto sample = pixels.expanded (radius);
+    const auto origin = sample.getPosition();
+    const auto transform = juce::AffineTransform::scale (scale).translated (-(float) origin.x, -(float) origin.y);
+    juce::Image background (juce::Image::RGB, sample.getWidth(), sample.getHeight(), false, juce::SoftwareImageType {});
+    {
+        juce::Graphics source (background);
+        source.addTransform (transform);
+        paintBackground (source);
+    }
+
+    auto blurred = background;
+    juce::ImageConvolutionKernel kernel (2 * radius + 1);
+    kernel.createGaussianBlur ((float) radius / 2.0f);
+    kernel.applyToImage (blurred, background, pixels - origin);
+    g.setOpacity (1.0f);
+    g.drawImageTransformed (blurred, transform.inverted());
+}
+
+void Lane::paintBackground (juce::Graphics& g)
+{
+    g.fillAll (waveformColours::background);
+    paintLayers (g);
+}
+
+void Lane::paintLayers (juce::Graphics& g)
+{
     if (! visibleRange.has_value() || getLocalBounds().isEmpty() || ! canDraw())
         return;
 

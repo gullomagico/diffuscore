@@ -2,6 +2,7 @@
 
 #include "Layout.h"
 #include "SourceLoading.h"
+#include "TextSign.h"
 
 #include <juce_core/juce_core.h>
 
@@ -22,12 +23,13 @@ struct ProjectSource
 };
 
 /** What a performer builds in a Project for one piece (ADR-0010): built on one of the Project's Sources, by its
-    file name in the Sources folder, with its own Layout. Its name is its Source's for now, and not shown. */
+    file name in the Sources folder, with its own Layout and Signs. Its name is its Source's for now, and not shown. */
 struct Score
 {
     juce::String name;
     juce::String sourceFileName;
     Layout layout = Layout::getDefault();
+    std::vector<TextSign> textSigns {};
 
     bool operator== (const Score&) const = default;
 };
@@ -59,8 +61,8 @@ struct Project
     bool operator== (const Project&) const = default;
 };
 
-/** The project file format this version writes, and the newest it opens. */
-constexpr int projectFormatVersion = 1;
+/** The newest project file format this version opens. Projects without Signs can still be written as version 1. */
+constexpr int projectFormatVersion = 2;
 
 /** The extension of project files, with its dot. */
 inline const juce::String projectFileExtension = ".diffuscore";
@@ -79,7 +81,7 @@ struct ProjectResult
 
 /** The Project as the XML of its project file: a <DiffuScoreProject formatVersion="..."> root with <Sources>, each
     <Source path="Sources/<file name>" channels=".." sampleRate=".." lengthInFrames="..">, and <Scores>, each
-    <Score name=".." source="Sources/<file name>"> holding its <Layout> (see layoutToXml()). Paths are relative to the
+    <Score name=".." source="Sources/<file name>"> holding its <Layout> (see layoutToXml()) and any <Signs>. Paths are relative to the
     Project folder, so the folder can be copied anywhere. */
 std::unique_ptr<juce::XmlElement> projectToXml (const Project& project);
 

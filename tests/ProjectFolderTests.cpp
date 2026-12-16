@@ -193,7 +193,7 @@ TEST_CASE ("A project file of a newer format version is refused, and left as it 
 {
     TestFolder test;
     const auto file = test.folder.getChildFile ("My Piece.diffuscore");
-    const juce::String text = R"(<DiffuScoreProject formatVersion="2"><Future/></DiffuScoreProject>)";
+    const juce::String text = R"(<DiffuScoreProject formatVersion="3"><Future/></DiffuScoreProject>)";
     REQUIRE (file.replaceWithText (text));
 
     const auto result = readProject (file);

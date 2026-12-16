@@ -3,6 +3,7 @@
 #include "Lane.h"
 
 #include <Lanes.h>
+#include <TextSign.h>
 
 namespace diffuscore
 {
@@ -25,8 +26,8 @@ namespace diffuscore
     Lane, and a resize grip changing its height down to a minimum (16 pixels), both stopping at the Lane's edges.
     Opacity and each colour open a callout by the Layer's menu button, a slider or a colour selector whose changes
     show at once. Menu changes are reported through onLayoutChanged at once; grip drags, as divider drags, once they
-    end; opacity and colours, once their callout closes. A context click (right-click) does nothing, editable or not;
-    any other click that is not on a control (a menu button, a grip, or a divider while editable) seeks.
+    end; opacity and colours, once their callout closes. A context click on a Lane creates or edits a Sign.
+    Clicking a Sign selects it, and clicking the background seeks.
 
     Zoom and scroll become available as soon as any Lane can draw a Layer (ADR-0007), starting from the whole
     Source; a Lane still being analysed shows its own progress meanwhile. Ctrl/Cmd + wheel and pinch zoom around
@@ -62,7 +63,11 @@ public:
     /** Called with the new Layout when the performer has finished dragging a divider or a grip, or closed the
         callout of a Layer's opacity or colour, if it changed, and on every other change made through the Lane and
         Layer menus. */
-    std::function<void (const Layout&)> onLayoutChanged;
+    std::function<void (const Layout&, const std::vector<TextSign>&)> onLayoutChanged;
+
+    /** Draws the Score's Signs. Layout edits that change their Lane indices report them with the new Layout. */
+    void setTextSigns (const std::vector<TextSign>& signs);
+    std::function<void (const std::vector<TextSign>&)> onTextSignsChanged;
 
     /** Maps the Lanes over this Source, from the whole Source with Follow on, or over nothing when nullptr.
         The Lanes draw it once the SourceAnalyses have analysed it. */
@@ -110,7 +115,6 @@ public:
     void moveVisibleRangeTo (double startSeconds);
 
     void paint (juce::Graphics& g) override;
-    void paintOverChildren (juce::Graphics& g) override;
     void resized() override;
     void mouseMove (const juce::MouseEvent& event) override;
     void mouseDown (const juce::MouseEvent& event) override;
@@ -132,6 +136,7 @@ private:
     void updateCanZoom();
     double fractionAtX (float x) const noexcept;
     juce::Rectangle<int> playheadArea (std::optional<double> fraction) const;
+    void paintPlayhead (juce::Graphics& g, int height) const;
     /** The height the Lanes share, without the dividers between them. */
     int getLanesHeight() const noexcept;
     /** The divider whose grab area is under this y, while the Layout is editable: the index of the Lane above it. */
@@ -174,6 +179,37 @@ private:
     void applyMenuChoice (const Layout& layoutAtOpen, const Layout& newLayout);
     void notifyLayoutChanged();
 
+    enum class LaneEdit
+    {
+        insert,
+        swap,
+        remove
+    };
+    void applyLaneEdit (const Layout& newLayout, LaneEdit edit, size_t index, size_t other = 0);
+    void removeLane (size_t laneIndex);
+
+    struct SignPlacement
+    {
+        juce::Point<int> anchor;
+        juce::Rectangle<int> label;
+    };
+
+    void paintTextSigns (juce::Graphics& g, size_t laneIndex) const;
+    std::optional<SignPlacement> signPlacement (const TextSign& sign) const;
+    std::optional<size_t> signAt (juce::Point<float> position) const;
+    void selectSign (std::optional<size_t> index);
+    void showSignMenu (const juce::MouseEvent& event, std::optional<size_t> index);
+    void showTextSignEditor (TextSign draft, std::optional<size_t> index, juce::Point<int> anchor);
+    void positionTextSignEditor();
+    void closeTextSignEditor (std::optional<size_t> id = std::nullopt);
+
+    struct TextSignEdit
+    {
+        TextSign draft;
+        std::optional<size_t> index;
+        size_t id;
+    };
+
     /** A drag of a divider under way. */
     struct DividerDrag
     {
@@ -209,6 +245,12 @@ private:
     std::optional<LayerEdit> layerEdit;
     juce::Component::SafePointer<juce::CallOutBox> layerEditor; // the callout of layerEdit, while open
     int lastLayerEditId = 0;
+    std::vector<TextSign> textSigns;
+    std::optional<size_t> selectedSign;
+    std::optional<TextSignEdit> textSignEdit;
+    juce::Component::SafePointer<juce::CallOutBox> textSignEditor;
+    size_t lastTextSignEditId = 0;
+    size_t sheetRevision = 0; // invalidates asynchronous choices when their target may have changed
     // What the Lanes and listeners were last told, so they hear only of changes.
     std::optional<VisibleRange> notifiedRange;
     std::optional<double> paintedPlayhead; // as a fraction of the width

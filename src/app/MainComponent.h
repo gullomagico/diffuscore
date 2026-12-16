@@ -156,9 +156,10 @@ private:
     /** Updates everything that shows the Project: the title, the commands and the views. */
     void projectChanged();
     /** Shows the open Score's Layout, or the default Layout without one. */
-    void applyScoreLayout();
+    void applyScoreContent();
     /** Changes the open Score's Layout, leaving the Project with unsaved changes. */
     void setScoreLayout (const Layout& layout);
+    void setScoreContent (const Layout& layout, const std::vector<TextSign>& signs);
     void useLayoutAsDefaultForNewScores();
 
     /** Asks for a file with this title and starting place, then calls onChosen with it, unless cancelled. */

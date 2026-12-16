@@ -86,10 +86,19 @@ public:
     /** Called when a grip pressed is released, ending the drag. */
     std::function<void()> onGripReleased;
 
+    /** Draws the Playhead and the Score's Signs over the Layers in Lane coordinates. */
+    std::function<void (juce::Graphics&)> paintSheet;
+
+    /** Draws the Lane's blurred background within area, subject to the current clip. */
+    void paintBlurredBackground (juce::Graphics& g, juce::Rectangle<int> area);
+
     void paint (juce::Graphics& g) override;
     void resized() override;
 
 private:
+    void paintBackground (juce::Graphics& g);
+    void paintLayers (juce::Graphics& g);
+
     /** One Layer, with its place and its controls. */
     struct LayerEntry
     {

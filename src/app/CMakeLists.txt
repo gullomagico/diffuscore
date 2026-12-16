@@ -8,6 +8,7 @@ target_sources(DiffuScore PRIVATE
     Lane.cpp
     Layer.cpp
     LanesView.cpp
+    LanesViewSigns.cpp
     Main.cpp
     MainWindow.cpp
     MainComponent.cpp

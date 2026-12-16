@@ -1,8 +1,10 @@
 #include "Project.h"
 
+#include "LayoutText.h"
 #include "LayoutXml.h"
 
 #include <algorithm>
+#include <charconv>
 #include <cmath>
 
 namespace diffuscore
@@ -22,6 +24,13 @@ const juce::Identifier sampleRateAttribute { "sampleRate" };
 const juce::Identifier lengthInFramesAttribute { "lengthInFrames" };
 const juce::Identifier nameAttribute { "name" };
 const juce::Identifier scoreSourceAttribute { "source" };
+const juce::Identifier signsTag { "Signs" };
+const juce::Identifier textSignTag { "TextSign" };
+const juce::Identifier laneAttribute { "lane" };
+const juce::Identifier startAttribute { "start" };
+const juce::Identifier heightShareAttribute { "heightShare" };
+const juce::Identifier colourAttribute { "colour" };
+const juce::Identifier sizePercentAttribute { "sizePercent" };
 
 const juce::String sourcesFolderName = "Sources"; // as Project::getSourcesFolder() names it, in paths
 
@@ -55,6 +64,55 @@ SourceFormat readFormat (const juce::XmlElement& element)
 
     return format;
 }
+
+void writeTextSigns (juce::XmlElement& score, const std::vector<TextSign>& signs)
+{
+    if (signs.empty())
+        return;
+
+    auto* container = score.createNewChildElement (signsTag);
+
+    for (const auto& sign : signs)
+    {
+        auto* element = container->createNewChildElement (textSignTag);
+        element->setAttribute (laneAttribute, juce::String (sign.laneIndex));
+        element->setAttribute (startAttribute, layoutText::fromShare (sign.startSeconds));
+        element->setAttribute (heightShareAttribute, layoutText::fromShare (sign.heightShare));
+        element->setAttribute (colourAttribute, layoutText::fromColour (sign.colour));
+        element->setAttribute (sizePercentAttribute, sign.sizePercent);
+        element->addTextElement (sign.text);
+    }
+}
+
+std::optional<TextSign> readTextSign (const juce::XmlElement& element, size_t numLanes)
+{
+    const auto laneText = element.getStringAttribute (laneAttribute).toStdString();
+    const auto laneEnd = laneText.data() + laneText.size();
+    size_t lane = 0;
+    const auto parsedLane = std::from_chars (laneText.data(), laneEnd, lane);
+    const auto start = layoutText::toShare (element.getStringAttribute (startAttribute));
+    const auto height = layoutText::toShare (element.getStringAttribute (heightShareAttribute));
+    auto text = element.getAllSubText();
+
+    if (parsedLane.ec != std::errc {} || parsedLane.ptr != laneEnd || lane >= numLanes
+        || ! start || ! std::isfinite (*start) || *start < 0.0
+        || ! height || ! (*height >= 0.0 && *height <= 1.0) || text.trim().isEmpty())
+        return std::nullopt;
+
+    TextSign sign;
+    sign.laneIndex = lane;
+    sign.startSeconds = *start;
+    sign.heightShare = *height;
+    sign.text = std::move (text);
+    if (const auto colour = layoutText::toColour (element.getStringAttribute (colourAttribute)); colour && (*colour >> 24) == 0xff)
+        sign.colour = *colour;
+
+    const auto size = element.getIntAttribute (sizePercentAttribute, sign.sizePercent);
+    if (size >= TextSign::minimumSizePercent && size <= TextSign::maximumSizePercent)
+        sign.sizePercent = size;
+
+    return sign;
+}
 } // namespace
 
 juce::File Project::getSourceFile (const ProjectSource& source) const
@@ -86,7 +144,8 @@ ProjectResult ProjectResult::cancelledCopy()
 std::unique_ptr<juce::XmlElement> projectToXml (const Project& project)
 {
     auto root = std::make_unique<juce::XmlElement> (projectTag);
-    root->setAttribute (formatVersionAttribute, projectFormatVersion);
+    const auto hasSigns = std::any_of (project.scores.begin(), project.scores.end(), [] (const Score& score) { return ! score.textSigns.empty(); });
+    root->setAttribute (formatVersionAttribute, hasSigns ? projectFormatVersion : 1);
 
     auto* sources = root->createNewChildElement (sourcesTag);
 
@@ -107,6 +166,7 @@ std::unique_ptr<juce::XmlElement> projectToXml (const Project& project)
         element->setAttribute (nameAttribute, score.name);
         element->setAttribute (scoreSourceAttribute, toPath (score.sourceFileName));
         element->addChildElement (layoutToXml (score.layout).release());
+        writeTextSigns (*element, score.textSigns);
     }
 
     return root;
@@ -118,7 +178,8 @@ ProjectResult projectFromXml (const juce::XmlElement* xml, const juce::File& pro
         return ProjectResult::refused ("\"" + projectFile.getFileName() + "\" is not a DiffuScore project file.");
 
     // Missing or unreadable, it can only be older than the versions that wrote it.
-    if (xml->getIntAttribute (formatVersionAttribute) > projectFormatVersion)
+    const auto version = xml->getIntAttribute (formatVersionAttribute);
+    if (version > projectFormatVersion)
         return ProjectResult::refused ("\"" + projectFile.getFileName() + "\" was made with a newer version of DiffuScore. "
                                        "Update DiffuScore to open it.");
 
@@ -146,6 +207,11 @@ ProjectResult projectFromXml (const juce::XmlElement* xml, const juce::File& pro
 
             if (const auto* layout = element->getChildByName (layoutTag))
                 score.layout = layoutFromXml (*layout);
+
+            if (const auto* signs = element->getChildByName (signsTag); version >= 2 && signs != nullptr)
+                for (const auto* sign : signs->getChildWithTagNameIterator (textSignTag.toString()))
+                    if (auto read = readTextSign (*sign, score.layout.getLanes().size()))
+                        score.textSigns.push_back (std::move (*read));
 
             project.scores.push_back (std::move (score));
         }

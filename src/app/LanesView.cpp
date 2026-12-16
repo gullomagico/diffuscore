@@ -18,6 +18,7 @@ constexpr int dividerGrabMargin = 3; // around the divider, which is too thin to
 constexpr int minimumLaneHeight = 32; // when dragging a divider
 constexpr int minimumLayerHeight = 16; // when resizing a Layer
 constexpr int firstShowGripsItem = 10000; // Show grips of: this + the LayerKind; above every Layout choice's item ID
+constexpr int firstLaneAction = 100; // above every Layout choice's item ID
 const juce::Colour dividerColour { 0xff3a3a44 };
 constexpr int opacityItem = 100; // in the Layer menu, above every Layout choice's item ID
 constexpr int firstColourItem = 200; // in the Layer menu: this + the colour's index in LayerLayout::colours
@@ -88,6 +89,7 @@ LanesView::LanesView (SourceAnalyses& analysesToDraw)
 
 LanesView::~LanesView()
 {
+    closeTextSignEditor();
     layerEdit.reset();
     closeLayerEditor();
     analyses.removeListener (*this);
@@ -107,7 +109,9 @@ void LanesView::applyLayout (const Layout& newLayout)
     if (newLayout == layout && ! laneList.empty())
         return;
 
+    closeTextSignEditor();
     layout = newLayout;
+    ++sheetRevision;
 
     if (laneList.size() == layout.getLanes().size())
     {
@@ -152,6 +156,12 @@ void LanesView::applyLayout (const Layout& newLayout)
         };
         lane.onGripDragged = [this] (int distance) { dragGrip (distance); };
         lane.onGripReleased = [this] { endDrag(); };
+        lane.paintSheet = [this, &lane] (juce::Graphics& g)
+        {
+            paintPlayhead (g, lane.getHeight());
+            if (const auto index = indexOf (lane))
+                paintTextSigns (g, *index);
+        };
         addAndMakeVisible (lane);
     }
 
@@ -214,6 +224,9 @@ void LanesView::endDrag()
 
 void LanesView::setSource (const Source* source)
 {
+    ++sheetRevision;
+    closeTextSignEditor();
+    selectSign (std::nullopt);
     sourceIsStereo = source != nullptr && source->getNumChannels() == 2;
 
     change ([source] (Lanes& shared)
@@ -249,6 +262,8 @@ void LanesView::change (const std::function<void (Lanes&)>& changeLanes)
 
         for (auto& lane : laneList)
             lane->setVisibleRange (range);
+
+        positionTextSignEditor();
 
         if (onVisibleRangeChanged != nullptr)
             onVisibleRangeChanged();
@@ -372,20 +387,31 @@ void LanesView::showLaneMenu (size_t laneIndex, juce::Component& menuButton)
     };
 
     juce::PopupMenu addAbove, addBelow;
+    std::vector<std::function<void()>> laneActions;
+    const auto addAction = [&laneActions] (std::function<void()> action)
+    {
+        const auto id = firstLaneAction + (int) laneActions.size();
+        laneActions.push_back (std::move (action));
+        return id;
+    };
 
-    addAbove.addItem (addChoice ([=] (const Layout& l) { return l.withLaneAdded (laneIndex, LanePosition::above, std::nullopt); }), "Empty");
-    addBelow.addItem (addChoice ([=] (const Layout& l) { return l.withLaneAdded (laneIndex, LanePosition::below, std::nullopt); }), "Empty");
+    const auto addLaneItems = [&] (const juce::String& name, std::optional<LayerKind> kind)
+    {
+        addAbove.addItem (addAction ([this, laneIndex, kind]
+                                    { applyLaneEdit (layout.withLaneAdded (laneIndex, LanePosition::above, kind), LaneEdit::insert, laneIndex); }),
+                          name);
+        addBelow.addItem (addAction ([this, laneIndex, kind]
+                                    { applyLaneEdit (layout.withLaneAdded (laneIndex, LanePosition::below, kind), LaneEdit::insert, laneIndex + 1); }),
+                          name);
+    };
+
+    addLaneItems ("Empty", std::nullopt);
     addAbove.addSeparator();
     addBelow.addSeparator();
 
     for (const auto kind : allLayerKinds)
-    {
-        if (! isOffered (kind))
-            continue;
-
-        addAbove.addItem (addChoice ([=] (const Layout& l) { return l.withLaneAdded (laneIndex, LanePosition::above, kind); }), describeLayer (kind));
-        addBelow.addItem (addChoice ([=] (const Layout& l) { return l.withLaneAdded (laneIndex, LanePosition::below, kind); }), describeLayer (kind));
-    }
+        if (isOffered (kind))
+            addLaneItems (describeLayer (kind), kind);
 
     const auto numLanes = layout.getLanes().size();
     juce::PopupMenu menu;
@@ -418,14 +444,79 @@ void LanesView::showLaneMenu (size_t laneIndex, juce::Component& menuButton)
     menu.addSubMenu ("Add Lane above", addAbove);
     menu.addSubMenu ("Add Lane below", addBelow);
     menu.addSeparator();
-    menu.addItem (addChoice ([=] (const Layout& l) { return l.withLaneMovedUp (laneIndex); }), "Move up", laneIndex > 0);
-    menu.addItem (addChoice ([=] (const Layout& l) { return l.withLaneMovedDown (laneIndex); }), "Move down", laneIndex + 1 < numLanes);
+    menu.addItem (addAction ([this, laneIndex] { applyLaneEdit (layout.withLaneMovedUp (laneIndex), LaneEdit::swap, laneIndex, laneIndex - 1); }),
+                  "Move up", laneIndex > 0);
+    menu.addItem (addAction ([this, laneIndex] { applyLaneEdit (layout.withLaneMovedDown (laneIndex), LaneEdit::swap, laneIndex, laneIndex + 1); }),
+                  "Move down", laneIndex + 1 < numLanes);
     menu.addSeparator();
-    menu.addItem (addChoice ([=] (const Layout& l) { return l.withLaneRemoved (laneIndex); }), "Remove Lane",
+    menu.addItem (addAction ([this, laneIndex] { removeLane (laneIndex); }), "Remove Lane",
                   layout.withLaneRemoved (laneIndex) != layout); // never the only Lane, or the only one with Layers
 
-    showLayoutMenu (menu, menuButton, std::move (choices), [this, laneIndex] (int itemId)
-                    { laneList[laneIndex]->bringGripsToFront ((LayerKind) (itemId - firstShowGripsItem)); });
+    showLayoutMenu (menu, menuButton, std::move (choices), [this, laneIndex, laneActions = std::move (laneActions)] (int itemId)
+                    {
+                        if (itemId >= firstShowGripsItem)
+                            laneList[laneIndex]->bringGripsToFront ((LayerKind) (itemId - firstShowGripsItem));
+                        else
+                            laneActions[(size_t) (itemId - firstLaneAction)]();
+                    });
+}
+
+void LanesView::removeLane (size_t laneIndex)
+{
+    const auto count = std::count_if (textSigns.begin(), textSigns.end(), [laneIndex] (const auto& sign) { return sign.laneIndex == laneIndex; });
+    if (count == 0)
+    {
+        applyLaneEdit (layout.withLaneRemoved (laneIndex), LaneEdit::remove, laneIndex);
+        return;
+    }
+
+    const auto options = juce::MessageBoxOptions()
+                             .withIconType (juce::MessageBoxIconType::WarningIcon)
+                             .withTitle ("Remove Lane?")
+                             .withMessage ("Removing this Lane will also remove its " + juce::String (count) + (count == 1 ? " Sign." : " Signs."))
+                             .withButton ("Remove Lane", 1)
+                             .withButton (juce::MessageBoxButtonOptions ("Cancel", 0).withRole (juce::MessageBoxButtonRole::cancel))
+                             .withAssociatedComponent (this);
+    juce::AlertWindow::showAsync (options, [safeThis = juce::Component::SafePointer (this), laneIndex, revision = sheetRevision] (int result)
+                                  {
+                                      if (result == 1 && safeThis != nullptr && safeThis->layoutEditable && safeThis->sheetRevision == revision)
+                                          safeThis->applyLaneEdit (safeThis->layout.withLaneRemoved (laneIndex), LaneEdit::remove, laneIndex);
+                                  });
+}
+
+void LanesView::applyLaneEdit (const Layout& newLayout, LaneEdit edit, size_t index, size_t other)
+{
+    closeTextSignEditor();
+    ++sheetRevision; // identical Lanes can swap places while their Signs still move
+    selectSign (std::nullopt);
+
+    if (edit == LaneEdit::remove)
+        std::erase_if (textSigns, [index] (const auto& sign) { return sign.laneIndex == index; });
+
+    for (auto& sign : textSigns)
+    {
+        switch (edit)
+        {
+            case LaneEdit::insert:
+                if (sign.laneIndex >= index)
+                    ++sign.laneIndex;
+                break;
+            case LaneEdit::swap:
+                if (sign.laneIndex == index)
+                    sign.laneIndex = other;
+                else if (sign.laneIndex == other)
+                    sign.laneIndex = index;
+                break;
+            case LaneEdit::remove:
+                if (sign.laneIndex > index)
+                    --sign.laneIndex;
+                break;
+        }
+    }
+
+    setLayout (newLayout);
+    repaint();
+    notifyLayoutChanged();
 }
 
 void LanesView::showLayerMenu (size_t laneIndex, LayerKind kind, juce::Component& menuButton)
@@ -555,9 +646,10 @@ void LanesView::showLayoutMenu (juce::PopupMenu menu, juce::Component& button, s
                                 std::function<void (int itemId)> onOtherItem)
 {
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&button),
-                        [safeThis = juce::Component::SafePointer (this), choices = std::move (choices), onOtherItem = std::move (onOtherItem), layoutAtOpen = layout] (int result)
+                        [safeThis = juce::Component::SafePointer (this), choices = std::move (choices), onOtherItem = std::move (onOtherItem),
+                         layoutAtOpen = layout, revision = sheetRevision] (int result)
                         {
-                            if (result <= 0 || safeThis == nullptr)
+                            if (result <= 0 || safeThis == nullptr || safeThis->sheetRevision != revision)
                                 return;
 
                             if ((size_t) result <= choices.size())
@@ -581,7 +673,7 @@ void LanesView::applyMenuChoice (const Layout& layoutAtOpen, const Layout& newLa
 void LanesView::notifyLayoutChanged()
 {
     if (onLayoutChanged != nullptr)
-        onLayoutChanged (layout);
+        onLayoutChanged (layout, textSigns);
 }
 
 void LanesView::mouseMove (const juce::MouseEvent& event)
@@ -592,7 +684,10 @@ void LanesView::mouseMove (const juce::MouseEvent& event)
 void LanesView::mouseDown (const juce::MouseEvent& event)
 {
     if (event.mods.isPopupMenu())
-        return; // a context click does nothing: the Lane menu opens only from its menu button (ADR-0009)
+    {
+        showSignMenu (event, signAt (event.position));
+        return;
+    }
 
     if (const auto divider = dividerAt (event.position.y))
     {
@@ -601,11 +696,12 @@ void LanesView::mouseDown (const juce::MouseEvent& event)
         return; // never seeks
     }
 
-    if (onSeek == nullptr || getWidth() <= 0)
-        return;
+    const auto index = signAt (event.position);
+    selectSign (index);
 
-    if (const auto time = lanes.timeAt (fractionAtX (event.position.x)))
-        onSeek (*time);
+    if (! index.has_value() && onSeek != nullptr && getWidth() > 0)
+        if (const auto time = lanes.timeAt (fractionAtX (event.position.x)))
+            onSeek (*time);
 }
 
 void LanesView::mouseDrag (const juce::MouseEvent& event)
@@ -659,15 +755,15 @@ void LanesView::paint (juce::Graphics& g)
 {
     // Only the dividers show between the Lanes.
     g.fillAll (dividerColour);
+    paintPlayhead (g, getHeight());
 }
 
-void LanesView::paintOverChildren (juce::Graphics& g)
+void LanesView::paintPlayhead (juce::Graphics& g, int height) const
 {
-    // Across every Lane.
-    if (const auto area = playheadArea (paintedPlayhead); ! area.isEmpty())
+    if (const auto area = playheadArea (paintedPlayhead).withHeight (height); ! area.isEmpty() && g.clipRegionIntersects (area))
     {
         g.setColour (juce::Colours::white);
-        g.fillRect (juce::Rectangle<float> ((float) area.getCentreX() - 0.75f, 0.0f, 1.5f, (float) getHeight()));
+        g.fillRect (juce::Rectangle<float> ((float) area.getCentreX() - 0.75f, 0.0f, 1.5f, (float) height));
     }
 }
 
@@ -687,5 +783,6 @@ void LanesView::resized()
     // Zoom is updated too, for when the Lanes were rebuilt from a new Layout.
     paintedPlayhead.reset();
     change ([this] (Lanes&) { updateCanZoom(); });
+    positionTextSignEditor();
 }
 } // namespace diffuscore
