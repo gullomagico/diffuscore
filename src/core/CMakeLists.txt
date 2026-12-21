@@ -12,6 +12,7 @@ add_library(diffuscore_core STATIC
     Project.cpp
     ProjectFolder.cpp
     RecentProjects.cpp
+    ScoreHistory.cpp
     SourceLoading.cpp
     Spectrogram.cpp
     TimeRuler.cpp

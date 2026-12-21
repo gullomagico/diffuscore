@@ -2,6 +2,7 @@
 #include <catch2/matchers/catch_matchers_string.hpp>
 
 #include <ProjectFolder.h>
+#include <ScoreHistory.h>
 
 using namespace diffuscore;
 using Catch::Matchers::ContainsSubstring;
@@ -76,6 +77,63 @@ TEST_CASE ("A new Project is a folder of its name holding an empty project file 
     const auto reopened = readProject (project.file);
     REQUIRE (reopened.project.has_value());
     CHECK (*reopened.project == project);
+}
+
+TEST_CASE ("Undo and redo interleaved Sign and Layout edits before saving and reopening a Project", "[project]")
+{
+    TestFolder test;
+    auto project = withSourceAdded (createIn (test.folder.getChildFile ("Piece")),
+                                    { "piece.wav", { 2, 1440000, 48000.0 } }, Layout::getDefault());
+    auto& score = project.scores.front();
+    const auto initialLayout = score.layout;
+    const auto linearLayout = initialLayout.withFrequencyScale (FrequencyScale::linear);
+    const auto reducedLayout = linearLayout.withLaneRemoved (1);
+    REQUIRE (reducedLayout.getLanes().size() == 1);
+    const Sign point { 1, { 4.0 }, 0.5, 0xffffffff, TextSign { "Fade" } };
+    const Sign interval { 1, { 8.0, 12.0 }, 0.75, 0xffffffff, TextSign { "Fade" } };
+    ScoreHistory history;
+
+    CHECK (history.apply (score, initialLayout, { point }));
+    CHECK (history.apply (score, linearLayout, score.signs));
+    CHECK (history.apply (score, linearLayout, { point, interval }));
+    CHECK (history.apply (score, reducedLayout, {}));
+
+    const auto checkScore = [&] (const Layout& layout, const std::vector<Sign>& signs)
+    {
+        CHECK (score.layout == layout);
+        CHECK (score.signs == signs);
+    };
+
+    checkScore (reducedLayout, {});
+    REQUIRE (history.undo (score));
+    checkScore (linearLayout, { point, interval });
+    REQUIRE (history.undo (score));
+    checkScore (linearLayout, { point });
+    REQUIRE (history.undo (score));
+    checkScore (initialLayout, { point });
+    REQUIRE (history.undo (score));
+    checkScore (initialLayout, {});
+    CHECK_FALSE (history.undo (score));
+    CHECK_FALSE (history.apply (score, initialLayout, {}));
+
+    REQUIRE (history.redo (score));
+    checkScore (initialLayout, { point });
+    REQUIRE (history.redo (score));
+    checkScore (linearLayout, { point });
+    REQUIRE (history.redo (score));
+    checkScore (linearLayout, { point, interval });
+    REQUIRE (history.redo (score));
+    checkScore (reducedLayout, {});
+    CHECK_FALSE (history.redo (score));
+
+    REQUIRE (history.undo (score));
+    REQUIRE (writeProject (project).wasOk());
+    const auto reopened = readProject (project.file);
+    REQUIRE (reopened.project.has_value());
+    CHECK (*reopened.project == project);
+
+    CHECK (history.apply (score, linearLayout, { interval, point }));
+    CHECK_FALSE (history.redo (score));
 }
 
 TEST_CASE ("A new Project is refused where something of its name already is", "[project]")

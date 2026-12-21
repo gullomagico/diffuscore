@@ -9,6 +9,7 @@
 #include <Preferences.h>
 #include <ProjectFolder.h>
 #include <RecentProjects.h>
+#include <ScoreHistory.h>
 #include <SourceLoading.h>
 #include <Transport.h>
 
@@ -26,10 +27,10 @@ class RecentProjectsView;
     following the Playhead (Follow) as the Preferences say, and its details in the bottom bar; a Score whose Source is
     missing shows its Lanes empty, and DiffuScore offers to locate a replacement.
 
-    Any change to the Score's Layout, on the Sheet or by the View menu's scales, leaves the Project with unsaved
-    changes until it is saved, shown in the title; Zoom, the Visible Range and the Transport are not saved, and a
-    Project always opens on the whole Source with the Transport at the start. New Project, Open Project, Close Project
-    and quitting ask to save unsaved changes first.
+    Sign and Layout edits share the Score's undo and redo history. The title marks a Project that differs from its
+    last saved state. Zoom, the Visible Range and the Transport are not saved, and a Project always opens on the
+    whole Source with the Transport at the start. New Project, Open Project, Close Project and quitting ask to save
+    unsaved changes first.
 
     Owns the audio device, switched to the Source's sample rate on load (ADR-0002), and plays the Source to it
     through the Transport. */
@@ -61,6 +62,8 @@ public:
         addSource,
         locateSource,
         useLayoutAsDefault,
+        undoScoreEdit,
+        redoScoreEdit,
         amplitudeScaleLinear,
         amplitudeScaleDecibel,
         frequencyScaleMel,
@@ -190,6 +193,7 @@ private:
     juce::AudioDeviceManager deviceManager;
     std::optional<Project> project;
     Project savedProject;              // the open Project as its project file holds it
+    ScoreHistory scoreHistory;
     std::unique_ptr<Source> source;    // the open Score's, once loaded
     Transport transport;                         // plays source; the audio callback is removed whenever source changes
     std::atomic<double> sourceSampleRate { 0.0 }; // for audioDeviceAboutToStart(), whichever thread calls it

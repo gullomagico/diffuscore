@@ -306,11 +306,9 @@ void MainComponent::setScoreContent (const Layout& layout, const std::vector<Sig
 {
     auto* score = getScore();
 
-    if (score == nullptr || (score->layout == layout && score->signs == signs))
+    if (score == nullptr || ! scoreHistory.apply (*score, layout, signs))
         return;
 
-    score->layout = layout;
-    score->signs = signs;
     applyScoreContent();
     projectChanged();
 }
@@ -590,7 +588,7 @@ void MainComponent::getAllCommands (juce::Array<juce::CommandID>& ids)
 {
     ids.addArray ({ newProject, openProject, saveProject, saveProjectAs, closeProject, addSource, locateSource, audioSettings, openPreferences,
                     playPause, stopPlayback, zoomIn, zoomOut, zoomOutToWholeSource, toggleFollow, toggleLayoutEditing, useLayoutAsDefault,
-                    amplitudeScaleLinear, amplitudeScaleDecibel, frequencyScaleMel, frequencyScaleLinear });
+                    undoScoreEdit, redoScoreEdit, amplitudeScaleLinear, amplitudeScaleDecibel, frequencyScaleMel, frequencyScaleLinear });
 
     for (int i = 0; i < (int) std::size (allDecibelFloors); ++i)
         ids.add (decibelFloorFirst + i);
@@ -631,6 +629,18 @@ void MainComponent::getCommandInfo (juce::CommandID commandID, juce::Application
         result.setInfo ("Close Project", "Closes the Project", "File", 0);
         result.addDefaultKeypress ('w', juce::ModifierKeys::commandModifier);
         result.setActive (project.has_value() && ! isBusy());
+    }
+    else if (commandID == undoScoreEdit)
+    {
+        result.setInfo ("Undo", "Undoes the last Score edit", "Edit", 0);
+        result.addDefaultKeypress ('z', juce::ModifierKeys::commandModifier);
+        result.setActive (score != nullptr && ! isBusy() && scoreHistory.canUndo());
+    }
+    else if (commandID == redoScoreEdit)
+    {
+        result.setInfo ("Redo", "Redoes the last undone Score edit", "Edit", 0);
+        result.addDefaultKeypress ('z', juce::ModifierKeys::commandModifier | juce::ModifierKeys::shiftModifier);
+        result.setActive (score != nullptr && ! isBusy() && scoreHistory.canRedo());
     }
     else if (commandID == addSource)
     {
@@ -730,7 +740,7 @@ void MainComponent::getCommandInfo (juce::CommandID commandID, juce::Application
 
 bool MainComponent::perform (const InvocationInfo& info)
 {
-    const auto* score = getScore();
+    auto* score = getScore();
 
     switch (info.commandID)
     {
@@ -749,6 +759,15 @@ bool MainComponent::perform (const InvocationInfo& info)
             return true;
         case closeProject:
             askToSaveChanges ([this] { setProject (std::nullopt); });
+            return true;
+        case undoScoreEdit:
+        case redoScoreEdit:
+            if (score != nullptr && ! isBusy()
+                && (info.commandID == undoScoreEdit ? scoreHistory.undo (*score) : scoreHistory.redo (*score)))
+            {
+                applyScoreContent();
+                projectChanged();
+            }
             return true;
         case addSource:
             if (project.has_value() && score == nullptr)
@@ -894,6 +913,7 @@ void MainComponent::setProject (std::optional<Project> replacement)
 {
     setSource (nullptr);
     project = std::move (replacement);
+    scoreHistory = {};
     savedProject = project.value_or (Project {});
     applyScoreContent();
     projectChanged();

@@ -50,7 +50,7 @@ void MainWindow::quitAfterAskingToSave()
 
 juce::StringArray MainWindow::getMenuBarNames()
 {
-    return { "File", "Transport", "View" };
+    return { "File", "Edit", "Transport", "View" };
 }
 
 juce::PopupMenu MainWindow::getMenuForIndex (int topLevelMenuIndex, const juce::String&)
@@ -74,10 +74,15 @@ juce::PopupMenu MainWindow::getMenuForIndex (int topLevelMenuIndex, const juce::
     }
     else if (topLevelMenuIndex == 1)
     {
+        menu.addCommandItem (&commandManager, MainComponent::undoScoreEdit);
+        menu.addCommandItem (&commandManager, MainComponent::redoScoreEdit);
+    }
+    else if (topLevelMenuIndex == 2)
+    {
         menu.addCommandItem (&commandManager, MainComponent::playPause);
         menu.addCommandItem (&commandManager, MainComponent::stopPlayback);
     }
-    else if (topLevelMenuIndex == 2)
+    else if (topLevelMenuIndex == 3)
     {
         menu.addCommandItem (&commandManager, MainComponent::zoomIn);
         menu.addCommandItem (&commandManager, MainComponent::zoomOut);
