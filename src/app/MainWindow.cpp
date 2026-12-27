@@ -43,6 +43,11 @@ void MainWindow::closeButtonPressed()
     juce::JUCEApplication::getInstance()->systemRequestedQuit();
 }
 
+void MainWindow::openProjectAt (const juce::File& folderOrProjectFile)
+{
+    mainComponent->openProjectAt (folderOrProjectFile);
+}
+
 void MainWindow::quitAfterAskingToSave()
 {
     mainComponent->askToSaveChanges ([] { juce::JUCEApplication::getInstance()->quit(); });

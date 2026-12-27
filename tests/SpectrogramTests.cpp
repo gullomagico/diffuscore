@@ -215,11 +215,10 @@ TEST_CASE ("The analysis reports its progress up to 1 and can be stopped", "[spe
     SECTION ("Progress rises to 1")
     {
         std::vector<double> reported;
-        const auto spectrogram = analyseSpectrogram (source, [&] (double progress)
-                                                     {
-                                                         reported.push_back (progress);
-                                                         return true;
-                                                     });
+        const auto spectrogram = analyseSpectrogram (source, [&] (double progress) {
+            reported.push_back (progress);
+            return true;
+        });
         REQUIRE (spectrogram.has_value());
         REQUIRE_FALSE (reported.empty());
         CHECK (std::is_sorted (reported.begin(), reported.end()));
@@ -229,11 +228,10 @@ TEST_CASE ("The analysis reports its progress up to 1 and can be stopped", "[spe
     SECTION ("Returning false stops the analysis")
     {
         int calls = 0;
-        const auto spectrogram = analyseSpectrogram (source, [&] (double)
-                                                     {
-                                                         ++calls;
-                                                         return false;
-                                                     });
+        const auto spectrogram = analyseSpectrogram (source, [&] (double) {
+            ++calls;
+            return false;
+        });
         CHECK_FALSE (spectrogram.has_value());
         CHECK (calls == 1);
     }

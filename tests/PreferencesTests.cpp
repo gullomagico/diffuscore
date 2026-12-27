@@ -175,53 +175,53 @@ TEST_CASE ("A Layout of an earlier version that cannot be read, or that breaks a
 {
     juce::PropertySet settings;
 
-        for (const auto* stored : {
-                 "",                             // no Lanes
-                 "1:waveform;",                  // a Lane with no height share
-                 "1:",                           // no Layer in any Lane
-                 "1:;2:",                        // no Layer in several Lanes
-                 "1:waveform,,spectrogram",      // an empty Layer
-                 "1:waveform,waveform",          // the same Layer twice in a Lane
-                 "0:waveform",                   // a share that is not positive
-                 "-1:waveform",                  //
-                 "1.5:waveform",                 // a share that is not a whole number
-                 ":waveform",                    // no share
-                 "waveform",                     //
-                 "99999999999:waveform",         // a share too large
-                 "1:waveform;3:sonogram",        // an unknown Layer
-                 "1:Waveform",                   //
-                 " 1:waveform",                  //
-                 "1:waveform:spectrogram",       //
-                 "1:waveform/0.5/0.6",           // a Layer reaching outside its Lane
-                 "1:waveform/-0.1/0.5",          //
-                 "1:waveform/0/0",               // a Layer with no height
-                 "1:waveform/0.5",               // a place without a height
-                 "1:waveform/0/1/1",             //
-                 "1:waveform/a/b",               // a place that is not a number
-                 "1:waveform/ 0/1",              //
-                 "1:waveform/+0/1",              //
-                 "1:waveform/0x0/1",             //
-                 "1:waveform/nan/1",             //
-                 "1:waveform/0/inf",             //
-                 "1:waveform/0/1/0.5/ff5ec8f0",  // fewer colours than the Layer has
-                 "1:waveformLeft/0/1/0.5/ff5ec8f0/fff0a35e", // more
-                 "1:spectrogram/0/1/0.5/ff5ec8f0", //
-                 "1:waveform/0/1/0.5",           // an opacity without the colours, or a colour without the opacity
-                 "1:waveformLeft/0/1/ff5ec8f0",  //
-                 "1:spectrogram/0/1/1.5",        // an opacity outside 0 to 1
-                 "1:spectrogram/0/1/-0.5",       //
-                 "1:spectrogram/0/1/nan",        //
-                 "1:spectrogram/0/1/x",          //
-                 "1:waveformLeft/0/1/1/5ec8f0",  // a colour that is not 8 hex digits
-                 "1:waveformLeft/0/1/1/FF5EC8F0", //
-                 "1:waveformLeft/0/1/1/0xff5ec8", //
-                 "1:waveformLeft/0/1/1/ff5ec8g0", //
-                 "1:waveformLeft/0/1/1/805ec8f0" }) // a colour that is not opaque
-        {
-            settings.setValue ("layout", stored);
-            CAPTURE (stored);
-            CHECK (readPreferences (settings).defaultLayout == Layout::getDefault());
-        }
+    for (const auto* stored : {
+             "",                             // no Lanes
+             "1:waveform;",                  // a Lane with no height share
+             "1:",                           // no Layer in any Lane
+             "1:;2:",                        // no Layer in several Lanes
+             "1:waveform,,spectrogram",      // an empty Layer
+             "1:waveform,waveform",          // the same Layer twice in a Lane
+             "0:waveform",                   // a share that is not positive
+             "-1:waveform",                  //
+             "1.5:waveform",                 // a share that is not a whole number
+             ":waveform",                    // no share
+             "waveform",                     //
+             "99999999999:waveform",         // a share too large
+             "1:waveform;3:sonogram",        // an unknown Layer
+             "1:Waveform",                   //
+             " 1:waveform",                  //
+             "1:waveform:spectrogram",       //
+             "1:waveform/0.5/0.6",           // a Layer reaching outside its Lane
+             "1:waveform/-0.1/0.5",          //
+             "1:waveform/0/0",               // a Layer with no height
+             "1:waveform/0.5",               // a place without a height
+             "1:waveform/0/1/1",             //
+             "1:waveform/a/b",               // a place that is not a number
+             "1:waveform/ 0/1",              //
+             "1:waveform/+0/1",              //
+             "1:waveform/0x0/1",             //
+             "1:waveform/nan/1",             //
+             "1:waveform/0/inf",             //
+             "1:waveform/0/1/0.5/ff5ec8f0",  // fewer colours than the Layer has
+             "1:waveformLeft/0/1/0.5/ff5ec8f0/fff0a35e", // more
+             "1:spectrogram/0/1/0.5/ff5ec8f0", //
+             "1:waveform/0/1/0.5",           // an opacity without the colours, or a colour without the opacity
+             "1:waveformLeft/0/1/ff5ec8f0",  //
+             "1:spectrogram/0/1/1.5",        // an opacity outside 0 to 1
+             "1:spectrogram/0/1/-0.5",       //
+             "1:spectrogram/0/1/nan",        //
+             "1:spectrogram/0/1/x",          //
+             "1:waveformLeft/0/1/1/5ec8f0",  // a colour that is not 8 hex digits
+             "1:waveformLeft/0/1/1/FF5EC8F0", //
+             "1:waveformLeft/0/1/1/0xff5ec8", //
+             "1:waveformLeft/0/1/1/ff5ec8g0", //
+             "1:waveformLeft/0/1/1/805ec8f0" }) // a colour that is not opaque
+    {
+        settings.setValue ("layout", stored);
+        CAPTURE (stored);
+        CHECK (readPreferences (settings).defaultLayout == Layout::getDefault());
+    }
 }
 
 TEST_CASE ("A Layout of the first versions, without Layer places, opacity or colours, becomes a default Layout with every Layer at full height, opaque, in its default colours", "[preferences]")

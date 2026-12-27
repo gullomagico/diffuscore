@@ -14,6 +14,11 @@ using CopyProgressCallback = std::function<bool (double progress)>;
     projectFromXml()). */
 ProjectResult readProject (const juce::File& folderOrProjectFile);
 
+/** The Project folder or project file that the app's launch arguments ask to open: the first one, relative to the
+    working directory unless absolute. It may not exist: readProject() refuses it then. Nothing without arguments, or
+    if the first is empty. */
+std::optional<juce::File> projectFromLaunchArguments (const juce::StringArray& arguments, const juce::File& workingDirectory);
+
 /** Writes the project file, replacing the one there; nothing else in the Project folder changes. */
 juce::Result writeProject (const Project& project);
 

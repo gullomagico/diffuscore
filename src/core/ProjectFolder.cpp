@@ -111,6 +111,14 @@ ProjectResult readProject (const juce::File& folderOrProjectFile)
     return projectFromXml (xml.get(), file);
 }
 
+std::optional<juce::File> projectFromLaunchArguments (const juce::StringArray& arguments, const juce::File& workingDirectory)
+{
+    if (arguments.isEmpty() || arguments[0].isEmpty())
+        return std::nullopt;
+
+    return workingDirectory.getChildFile (arguments[0]);
+}
+
 juce::Result writeProject (const Project& project)
 {
     const auto xml = projectToXml (project);

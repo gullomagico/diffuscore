@@ -1,8 +1,8 @@
 #pragma once
 
 #include "Layout.h"
-#include "SourceLoading.h"
 #include "Sign.h"
+#include "SourceLoading.h"
 
 #include <juce_core/juce_core.h>
 

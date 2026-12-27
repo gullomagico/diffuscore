@@ -39,8 +39,7 @@ juce::Image renderWaveformImage (const Waveform& waveform, const VisibleRange& r
     for (int x = 1; x < width; ++x)
         std::copy_n (pixels.getPixelPointer (0, middle), pixels.pixelStride, pixels.getPixelPointer (x, middle));
 
-    const auto rowsFor = [scale, floor] (float magnitude, int rowsToEdge)
-    { return juce::roundToInt (getHeightFraction (magnitude, scale, floor) * (float) rowsToEdge); };
+    const auto rowsFor = [scale, floor] (float magnitude, int rowsToEdge) { return juce::roundToInt (getHeightFraction (magnitude, scale, floor) * (float) rowsToEdge); };
     const auto rowsBelowMiddle = height - middle - 1;
 
     // One Channel drawn like mono: the given one, or the only one of a mono Source.

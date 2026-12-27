@@ -36,8 +36,7 @@ RulerStep chooseRulerStep (const VisibleRange& range,
     if (range.getLength() <= 0.0 || width <= 0.0)
         return rulerSteps.back();
 
-    const auto fits = [&] (const RulerStep& step)
-    {
+    const auto fits = [&] (const RulerStep& step) {
         const auto spacing = step.seconds * width / range.getLength();
         // Tolerates rounding, so a step exactly as wide as the room its labels need fits.
         // The Source's latest time stands for the widest label, rather than the Visible Range's, so the step

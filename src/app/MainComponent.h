@@ -81,6 +81,10 @@ public:
         nothing while a task or a question is under way. */
     void askToSaveChanges (std::function<void()> thenContinue);
 
+    /** Opens this Project in place of the open one, or shows a message saying why it can't. Unsaved changes are lost:
+        call it through askToSaveChanges() unless there can be none, as at launch. */
+    void openProjectAt (const juce::File& folderOrProjectFile);
+
     /** The window's title: the Project's name, marked while it has unsaved changes. */
     juce::String getTitle() const;
 
@@ -172,7 +176,6 @@ private:
                      std::function<void (const juce::File&)> onChosen);
     void chooseNewProject();
     void chooseProjectToOpen();
-    void openProjectAt (const juce::File& folderOrProjectFile);
     /** Asks for an audio file, then adds it to the empty Project, or puts it in place of the Source replaced,
         whose own copy stays in the Sources folder: it may be the performer's only one. */
     void chooseSourceFile (std::optional<ProjectSource> replaced);

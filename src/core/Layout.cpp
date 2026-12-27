@@ -21,7 +21,7 @@ bool isValid (const LayerLayout& layer)
     const auto isInsideItsLane = layer.top >= 0.0 && layer.height > 0.0 && layer.top + layer.height <= 1.0 + shareTolerance;
     const auto opacityIsInRange = layer.opacity >= 0.0 && layer.opacity <= 1.0;
     const auto hasItsColours = layer.colours.size() == getDefaultColours (layer.kind).size()
-                               && std::all_of (layer.colours.begin(), layer.colours.end(), [] (ArgbColour colour) { return (colour >> 24) == 0xff; });
+                            && std::all_of (layer.colours.begin(), layer.colours.end(), [] (ArgbColour colour) { return (colour >> 24) == 0xff; });
     return isInsideItsLane && opacityIsInRange && hasItsColours;
 }
 
@@ -234,8 +234,7 @@ Layout Layout::withLaneAdded (size_t neighbourIndex, LanePosition position, std:
 
     // An odd share has no exact half, so every share doubles first, keeping the proportions; unless that would
     // overflow, when the halves differ by one share in a huge total (and a share of 1 is not split at all).
-    const auto canDouble = std::all_of (added.begin(), added.end(), [] (const auto& lane)
-                                        { return lane.heightShare <= std::numeric_limits<int>::max() / 2; });
+    const auto canDouble = std::all_of (added.begin(), added.end(), [] (const auto& lane) { return lane.heightShare <= std::numeric_limits<int>::max() / 2; });
 
     if (added[neighbourIndex].heightShare % 2 != 0 && canDouble)
         for (auto& lane : added)
@@ -321,8 +320,7 @@ Layout Layout::withLayerMoved (size_t laneIndex, LayerKind kind, int laneHeight,
     if (laneHeight <= 0)
         return *this;
 
-    return withLayerChanged (laneIndex, kind, [&] (LayerLayout& layer)
-                             { layer.top = std::clamp (layer.top + (double) distance / laneHeight, 0.0, std::max (0.0, 1.0 - layer.height)); });
+    return withLayerChanged (laneIndex, kind, [&] (LayerLayout& layer) { layer.top = std::clamp (layer.top + (double) distance / laneHeight, 0.0, std::max (0.0, 1.0 - layer.height)); });
 }
 
 Layout Layout::withLayerResized (size_t laneIndex, LayerKind kind, int laneHeight, int distance, int minimumHeight) const
@@ -330,12 +328,11 @@ Layout Layout::withLayerResized (size_t laneIndex, LayerKind kind, int laneHeigh
     if (laneHeight <= 0)
         return *this;
 
-    return withLayerChanged (laneIndex, kind, [&] (LayerLayout& layer)
-                             {
-                                 const auto highest = 1.0 - layer.top;
-                                 const auto lowest = std::min ({ layer.height, (double) minimumHeight / laneHeight, highest });
-                                 layer.height = std::clamp (layer.height + (double) distance / laneHeight, lowest, highest);
-                             });
+    return withLayerChanged (laneIndex, kind, [&] (LayerLayout& layer) {
+        const auto highest = 1.0 - layer.top;
+        const auto lowest = std::min ({ layer.height, (double) minimumHeight / laneHeight, highest });
+        layer.height = std::clamp (layer.height + (double) distance / laneHeight, lowest, highest);
+    });
 }
 
 Layout Layout::withLayerBroughtForward (size_t laneIndex, LayerKind kind) const

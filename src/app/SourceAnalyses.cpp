@@ -27,10 +27,8 @@ void SourceAnalyses::setSource (const Source* source)
 
     if (source != nullptr)
     {
-        waveform.running = std::make_unique<BackgroundAnalysis<Waveform>> ("Waveform analysis", [source] (const auto& onProgress)
-                                                                           { return analyseWaveform (*source, onProgress); });
-        spectrogram.running = std::make_unique<BackgroundAnalysis<Spectrogram>> ("Spectrogram analysis", [source] (const auto& onProgress)
-                                                                                 { return analyseSpectrogram (*source, onProgress); });
+        waveform.running = std::make_unique<BackgroundAnalysis<Waveform>> ("Waveform analysis", [source] (const auto& onProgress) { return analyseWaveform (*source, onProgress); });
+        spectrogram.running = std::make_unique<BackgroundAnalysis<Spectrogram>> ("Spectrogram analysis", [source] (const auto& onProgress) { return analyseSpectrogram (*source, onProgress); });
         startTimerHz (30);
     }
 

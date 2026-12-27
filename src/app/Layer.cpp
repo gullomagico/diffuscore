@@ -68,8 +68,7 @@ public:
             imageColours = colours;
         }
 
-        g.drawImage (image.get (g, area, range, [&] (int width, int height)
-                                { return renderWaveformImage (*waveform, range, width, height, amplitudeScale, decibelFloor, colours, singleChannel); }),
+        g.drawImage (image.get (g, area, range, [&] (int width, int height) { return renderWaveformImage (*waveform, range, width, height, amplitudeScale, decibelFloor, colours, singleChannel); }),
                      area.toFloat());
 
         if (waveform->numChannels < 2)
@@ -125,8 +124,7 @@ public:
                 const VisibleRange& range) override
     {
         if (const auto* spectrogram = analyses.getSpectrogram())
-            g.drawImage (image.get (g, area, range, [&] (int width, int height)
-                                    { return renderSpectrogramImage (*spectrogram, range, width, height, frequencyScale); }),
+            g.drawImage (image.get (g, area, range, [&] (int width, int height) { return renderSpectrogramImage (*spectrogram, range, width, height, frequencyScale); }),
                          area.toFloat());
     }
 

@@ -10,7 +10,7 @@ juce::File folder (int number)
 {
     return juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("recent-" + juce::String (number));
 }
-}
+} // namespace
 
 TEST_CASE ("Recording a Project moves it to the top without duplicates and keeps the newest ten", "[recent-projects]")
 {

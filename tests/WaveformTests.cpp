@@ -72,11 +72,10 @@ TEST_CASE ("The progress callback reports progress up to 1", "[waveform]")
     const std::vector<float> mono ((size_t) sampleRate * 10, 0.0f);
     std::vector<double> reported;
 
-    const auto waveform = analyseWaveform (makeSource ({ mono, mono }), [&] (double progress)
-                                           {
-                                               reported.push_back (progress);
-                                               return true;
-                                           });
+    const auto waveform = analyseWaveform (makeSource ({ mono, mono }), [&] (double progress) {
+        reported.push_back (progress);
+        return true;
+    });
 
     REQUIRE (waveform.has_value());
     REQUIRE (reported.size() > 1);
@@ -89,11 +88,10 @@ TEST_CASE ("The progress callback can stop the analysis", "[waveform]")
     const std::vector<float> mono ((size_t) sampleRate * 10, 0.0f);
     int calls = 0;
 
-    const auto waveform = analyseWaveform (makeSource ({ mono, mono }), [&] (double)
-                                           {
-                                               ++calls;
-                                               return false;
-                                           });
+    const auto waveform = analyseWaveform (makeSource ({ mono, mono }), [&] (double) {
+        ++calls;
+        return false;
+    });
 
     CHECK_FALSE (waveform.has_value());
     CHECK (calls == 1);

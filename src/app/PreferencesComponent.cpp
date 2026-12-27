@@ -41,8 +41,7 @@ PreferencesComponent::PreferencesComponent (const Preferences& initial)
                                         juce::dontSendNotification);
     overviewDrawnFromBox.onChange = [this] { changed(); };
 
-    resetLayoutButton.onClick = [this]
-    {
+    resetLayoutButton.onClick = [this] {
         preferences.defaultLayout = Layout::getDefault();
         reportChange();
     };

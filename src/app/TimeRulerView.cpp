@@ -42,8 +42,7 @@ void TimeRulerView::paint (juce::Graphics& g)
 
     const auto& range = *visibleRange;
 
-    const auto step = chooseRulerStep (range, width, [this] (const juce::String& label)
-                                       { return labelGap + juce::GlyphArrangement::getStringWidth (font, label) + labelPadding; });
+    const auto step = chooseRulerStep (range, width, [this] (const juce::String& label) { return labelGap + juce::GlyphArrangement::getStringWidth (font, label) + labelPadding; });
     const auto minorStep = step.seconds / step.minorDivisions;
     const auto majorTickHeight = height - 1.0f;
     const auto minorTickHeight = std::round (height * 0.25f);

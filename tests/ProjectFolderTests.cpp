@@ -98,8 +98,7 @@ TEST_CASE ("Undo and redo interleaved Sign and Layout edits before saving and re
     CHECK (history.apply (score, linearLayout, { point, interval }));
     CHECK (history.apply (score, reducedLayout, {}));
 
-    const auto checkScore = [&] (const Layout& layout, const std::vector<Sign>& signs)
-    {
+    const auto checkScore = [&] (const Layout& layout, const std::vector<Sign>& signs) {
         CHECK (score.layout == layout);
         CHECK (score.signs == signs);
     };
@@ -434,8 +433,7 @@ TEST_CASE ("Signs keep their times through a shorter replacement, saved and reop
                                     { 1, { 2.0, 6.5 }, 0.25, 0xffff0000, ShapeSign { ShapeSign::Form::arrow } } };
     project.scores[0].signs = signs;
 
-    const auto replaceSavedAndReopened = [&] (const juce::File& file, const SourceFormat& format)
-    {
+    const auto replaceSavedAndReopened = [&] (const juce::File& file, const SourceFormat& format) {
         const auto copy = copySourceIntoProject (file, project);
         REQUIRE (copy.copy.existsAsFile());
         CHECK (readBytes (copy.copy) == readBytes (file));
@@ -459,8 +457,7 @@ TEST_CASE ("Signs keep their times through a shorter replacement, saved and reop
 
 TEST_CASE ("Signs that extend beyond the end of their Source are described, by elapsed time", "[project]")
 {
-    const auto withSigns = [] (const std::vector<SignTiming>& timings, const SourceFormat& format)
-    {
+    const auto withSigns = [] (const std::vector<SignTiming>& timings, const SourceFormat& format) {
         auto project = withSourceAdded ({}, { "piece.wav", format }, Layout::getDefault());
         for (const auto& timing : timings)
             project.scores[0].signs.push_back ({ 0, timing, 0.5, 0xffffffff, TextSign { "Fade" } });
@@ -506,4 +503,43 @@ TEST_CASE ("Moving a Sign keeps it within the Source, but never changes the time
     CHECK (interval.movedTo (2.01, 5.0) == interval);
     CHECK (interval.movedTo (1.0, 4.0) == interval);
     CHECK (SignTiming { 8.0 }.movedTo (4.0, 5.0) == SignTiming { 8.0 });
+}
+
+TEST_CASE ("A launch argument names the Project to open, relative to the working directory", "[project]")
+{
+    TestFolder test;
+    const auto created = createIn (test.folder.getChildFile ("My \"Loud\" Piece's end"));
+    const auto name = created.getName();
+
+    for (const auto& argument : { name, "./" + name, name + "/", "elsewhere/../" + name, created.getFolder().getFullPathName(),
+                                  name + "/" + created.file.getFileName(), created.file.getFullPathName() })
+    {
+        CAPTURE (argument);
+        const auto named = projectFromLaunchArguments ({ argument }, test.folder);
+        REQUIRE (named.has_value());
+        CHECK (readProject (*named).project == created);
+    }
+
+    for (const auto& argument : { ".", "./" })
+    {
+        CAPTURE (argument);
+        const auto named = projectFromLaunchArguments ({ argument }, created.getFolder());
+        REQUIRE (named.has_value());
+        CHECK (readProject (*named).project == created);
+    }
+}
+
+TEST_CASE ("Launch arguments name no Project when there are none, or the first is empty", "[project]")
+{
+    TestFolder test;
+    CHECK_FALSE (projectFromLaunchArguments ({}, test.folder).has_value());
+    CHECK_FALSE (projectFromLaunchArguments ({ "" }, test.folder).has_value());
+}
+
+TEST_CASE ("A launch argument naming nothing is refused when read, by its name", "[project]")
+{
+    TestFolder test;
+    const auto named = projectFromLaunchArguments ({ "no such Project" }, test.folder);
+    REQUIRE (named.has_value());
+    CHECK (readProject (*named).refusal == "\"no such Project\" does not exist.");
 }

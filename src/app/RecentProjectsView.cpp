@@ -8,12 +8,13 @@ namespace
 {
 constexpr int headingHeight = 28;
 constexpr int rowTopHeight = 29;
-}
+} // namespace
 
 class RecentProjectsView::Row final : public juce::Component
 {
 public:
-    Row (RecentProjectsView& owner, juce::File projectFolder) : parent (owner), folder (std::move (projectFolder))
+    Row (RecentProjectsView& owner, juce::File projectFolder)
+        : parent (owner), folder (std::move (projectFolder))
     {
         setWantsKeyboardFocus (true);
         setMouseClickGrabsKeyboardFocus (true);
@@ -85,13 +86,13 @@ public:
     bool keyStateChanged (bool isKeyDown) override
     {
         // JUCE sends the context-menu key as a key-state change, without a KeyPress.
-       #if JUCE_WINDOWS
+#if JUCE_WINDOWS
         constexpr int menuKey = 0x1005d; // VK_APPS and JUCE's Windows extended-key flag
-       #elif JUCE_LINUX
+#elif JUCE_LINUX
         constexpr int menuKey = 0x10000067; // XK_Menu
-       #else
+#else
         constexpr int menuKey = 0;
-       #endif
+#endif
         if (isKeyDown && menuKey != 0 && juce::KeyPress::isKeyCurrentlyDown (menuKey))
         {
             showContextMenu();
@@ -126,8 +127,7 @@ private:
         juce::Component::SafePointer<RecentProjectsView> safeParent (&parent);
         const auto path = folder;
         menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this),
-                            [safeParent, path] (int result)
-                            {
+                            [safeParent, path] (int result) {
                                 if (result == 1 && safeParent != nullptr && safeParent->onRemove)
                                     safeParent->onRemove (path);
                             });

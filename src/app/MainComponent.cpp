@@ -133,15 +133,13 @@ MainComponent::MainComponent (juce::ApplicationCommandManager& commandManager)
     addAndMakeVisible (overview);
     addAndMakeVisible (timeRuler);
     addAndMakeVisible (lanesView);
-    lanesView.onVisibleRangeChanged = [this]
-    {
+    lanesView.onVisibleRangeChanged = [this] {
         timeRuler.setVisibleRange (lanesView.getVisibleRange());
         overview.setVisibleRange (lanesView.getVisibleRange());
     };
     lanesView.onSeek = [this] (double seconds) { seekToTime (seconds); };
     lanesView.onLayoutChanged = [this] (const Layout& layout, const std::vector<Sign>& signs) { setScoreContent (layout, signs); };
-    lanesView.onSignsChanged = [this] (const std::vector<Sign>& signs)
-    {
+    lanesView.onSignsChanged = [this] (const std::vector<Sign>& signs) {
         if (const auto* score = getScore())
             setScoreContent (score->layout, signs);
     };
@@ -173,8 +171,7 @@ MainComponent::MainComponent (juce::ApplicationCommandManager& commandManager)
     preferences = readPreferences (*settings.getUserSettings());
     recentProjects = RecentProjects::fromJson (settings.getUserSettings()->getValue (recentProjectsKey));
     recentProjectsView = std::make_unique<RecentProjectsView>();
-    recentProjectsView->onOpen = [this] (const juce::File& folder)
-    {
+    recentProjectsView->onOpen = [this] (const juce::File& folder) {
         askToSaveChanges ([this, folder] { openProjectAt (folder); });
     };
     recentProjectsView->onRemove = [this] (const juce::File& folder) { removeRecentProject (folder); };
@@ -243,8 +240,7 @@ void MainComponent::showPreferences()
     }
 
     auto content = std::make_unique<PreferencesComponent> (preferences);
-    content->onChange = [this] (const Preferences& changed)
-    {
+    content->onChange = [this] (const Preferences& changed) {
         preferences = changed;
         applyPreferences();
         savePreferences();
@@ -1001,19 +997,18 @@ void MainComponent::askToSaveChanges (std::function<void()> thenContinue)
 
     isAskingToSave = true;
     commands.commandStatusChanged();
-    juce::AlertWindow::showAsync (options, [safeThis = SafePointer (this), thenContinue = std::move (thenContinue)] (int result)
-                                  {
-                                      if (safeThis == nullptr)
-                                          return;
+    juce::AlertWindow::showAsync (options, [safeThis = SafePointer (this), thenContinue = std::move (thenContinue)] (int result) {
+        if (safeThis == nullptr)
+            return;
 
-                                      safeThis->isAskingToSave = false;
-                                      safeThis->commands.commandStatusChanged();
+        safeThis->isAskingToSave = false;
+        safeThis->commands.commandStatusChanged();
 
-                                      if (result == 0 || (result == 1 && ! safeThis->saveProjectFile()))
-                                          return;
+        if (result == 0 || (result == 1 && ! safeThis->saveProjectFile()))
+            return;
 
-                                      thenContinue();
-                                  });
+        thenContinue();
+    });
 }
 
 bool MainComponent::saveProjectFile()
@@ -1036,11 +1031,10 @@ void MainComponent::chooseFile (const juce::String& title, const juce::File& sta
                                 std::function<void (const juce::File&)> onChosen)
 {
     fileChooser = std::make_unique<juce::FileChooser> (title, startingPlace, wildcard);
-    fileChooser->launchAsync (chooserFlags, [safeThis = SafePointer (this), onChosen = std::move (onChosen)] (const juce::FileChooser& chooser)
-                              {
-                                  if (safeThis != nullptr && chooser.getResult() != juce::File() && ! safeThis->isBusy())
-                                      onChosen (chooser.getResult());
-                              });
+    fileChooser->launchAsync (chooserFlags, [safeThis = SafePointer (this), onChosen = std::move (onChosen)] (const juce::FileChooser& chooser) {
+        if (safeThis != nullptr && chooser.getResult() != juce::File() && ! safeThis->isBusy())
+            onChosen (chooser.getResult());
+    });
 }
 
 namespace
@@ -1061,36 +1055,33 @@ juce::File getDefaultProjectPlace()
 
 void MainComponent::chooseNewProject()
 {
-    askToSaveChanges ([this]
-                      {
-                          chooseFile ("New Project: its name and place", getDefaultProjectPlace(), "*",
-                                      juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles,
-                                      [this] (const juce::File& chosen)
-                                      {
-                                          auto created = createProject (projectFolderFromChoice (chosen));
+    askToSaveChanges ([this] {
+        chooseFile ("New Project: its name and place", getDefaultProjectPlace(), "*",
+                    juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles,
+                    [this] (const juce::File& chosen) {
+                        auto created = createProject (projectFolderFromChoice (chosen));
 
-                                          if (! created.project.has_value())
-                                          {
-                                              showWarning ("Can't create the Project", created.refusal);
-                                              return;
-                                          }
+                        if (! created.project.has_value())
+                        {
+                            showWarning ("Can't create the Project", created.refusal);
+                            return;
+                        }
 
-                                          setProject (std::move (created.project));
-                                          recordRecentProject (project->getFolder());
-                                          chooseSourceFile (std::nullopt);
-                                      });
-                      });
+                        setProject (std::move (created.project));
+                        recordRecentProject (project->getFolder());
+                        chooseSourceFile (std::nullopt);
+                    });
+    });
 }
 
 void MainComponent::chooseProjectToOpen()
 {
-    askToSaveChanges ([this]
-                      {
-                          chooseFile ("Open a Project: its folder or its project file", getDefaultProjectPlace(), "*" + projectFileExtension,
-                                      juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles
-                                          | juce::FileBrowserComponent::canSelectDirectories,
-                                      [this] (const juce::File& chosen) { openProjectAt (chosen); });
-                      });
+    askToSaveChanges ([this] {
+        chooseFile ("Open a Project: its folder or its project file", getDefaultProjectPlace(), "*" + projectFileExtension,
+                    juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles
+                        | juce::FileBrowserComponent::canSelectDirectories,
+                    [this] (const juce::File& chosen) { openProjectAt (chosen); });
+    });
 }
 
 void MainComponent::openProjectAt (const juce::File& folderOrProjectFile)
@@ -1114,8 +1105,7 @@ void MainComponent::chooseSourceFile (std::optional<ProjectSource> replaced)
                                             : juce::String ("Add the audio file of the piece");
 
     chooseFile (title, {}, supportedFileWildcard(), juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
-                [this, replaced, projectFile = project->file] (const juce::File& chosen)
-                {
+                [this, replaced, projectFile = project->file] (const juce::File& chosen) {
                     // Only for the same Source of the same Project: another may have been opened meanwhile.
                     const auto* current = getScoreSource();
                     const auto isSameSource = replaced.has_value() ? current != nullptr && *current == *replaced : current == nullptr;
@@ -1149,20 +1139,18 @@ void MainComponent::startAddingSource (const juce::File& original, std::optional
 
     auto outcome = std::make_shared<Outcome>();
 
-    startTask ("Adding " + original.getFileName(),
-               [outcome, original, projectToCopyInto = *project] (const TaskWindow::ProgressCallback& onProgress)
-               {
-                   // The copy first, then the copy decoded, so the Source is what the Project holds (ADR-0011).
-                   outcome->copy = copySourceIntoProject (original, projectToCopyInto, [&] (double progress) { return onProgress (0.5 * progress); });
+    // The copy first, then the copy decoded, so the Source is what the Project holds (ADR-0011).
+    auto copyAndLoad = [outcome, original, projectToCopyInto = *project] (const TaskWindow::ProgressCallback& onProgress) {
+        outcome->copy = copySourceIntoProject (original, projectToCopyInto, [&] (double progress) { return onProgress (0.5 * progress); });
 
-                   if (outcome->copy.copy != juce::File())
-                       outcome->load = loadSourceFile (outcome->copy.copy, availableRamBytes(),
-                                                       [&] (double progress) { return onProgress (0.5 + 0.5 * progress); });
-               },
-               [this, outcome, original, replaced] (bool cancelled)
-               {
-                   sourceAdded (original, std::move (outcome->copy), std::move (outcome->load), cancelled, replaced);
-               });
+        if (outcome->copy.copy != juce::File())
+            outcome->load = loadSourceFile (outcome->copy.copy, availableRamBytes(),
+                                            [&] (double progress) { return onProgress (0.5 + 0.5 * progress); });
+    };
+    auto onFinished = [this, outcome, original, replaced] (bool cancelled) {
+        sourceAdded (original, std::move (outcome->copy), std::move (outcome->load), cancelled, replaced);
+    };
+    startTask ("Adding " + original.getFileName(), std::move (copyAndLoad), std::move (onFinished));
 }
 
 void MainComponent::sourceAdded (juce::File original, SourceCopyResult copy, SourceLoadResult load, bool cancelled,
@@ -1189,8 +1177,7 @@ void MainComponent::sourceAdded (juce::File original, SourceCopyResult copy, Sou
 
     const ProjectSource added { copy.copy.getFileName(), { load.source->getNumChannels(), load.source->getLengthInFrames(), load.source->sampleRate } };
 
-    const auto addTo = [&] (const Project& to)
-    {
+    const auto addTo = [&] (const Project& to) {
         return replaced.has_value() ? withSourceReplaced (to, replaced->fileName, added) : withSourceAdded (to, added, preferences.defaultLayout);
     };
 
@@ -1239,9 +1226,9 @@ void MainComponent::startLoadingScoreSource()
 
     auto outcome = std::make_shared<SourceLoadResult>();
 
-    startTask ("Opening " + file.getFileName(),
-               [outcome, file] (const TaskWindow::ProgressCallback& onProgress) { *outcome = loadSourceFile (file, availableRamBytes(), onProgress); },
-               [this, outcome, file] (bool cancelled) { scoreSourceLoaded (file, std::move (*outcome), cancelled); });
+    auto load = [outcome, file] (const TaskWindow::ProgressCallback& onProgress) { *outcome = loadSourceFile (file, availableRamBytes(), onProgress); };
+    auto onFinished = [this, outcome, file] (bool cancelled) { scoreSourceLoaded (file, std::move (*outcome), cancelled); };
+    startTask ("Opening " + file.getFileName(), std::move (load), std::move (onFinished));
 }
 
 void MainComponent::scoreSourceLoaded (juce::File file, SourceLoadResult result, bool cancelled)
@@ -1278,15 +1265,14 @@ void MainComponent::offerToLocateSource()
                              .withButton (juce::MessageBoxButtonOptions ("Not Now", 0).withRole (juce::MessageBoxButtonRole::cancel))
                              .withAssociatedComponent (this);
 
-    juce::AlertWindow::showAsync (options, [safeThis = SafePointer (this), expected = *missing] (int result)
-                                  {
-                                      // Only for the same Source still missing: the Project may have changed meanwhile.
-                                      if (safeThis == nullptr || result != 1 || safeThis->source != nullptr || safeThis->isBusy())
-                                          return;
+    // Only for the same Source still missing: the Project may have changed meanwhile.
+    juce::AlertWindow::showAsync (options, [safeThis = SafePointer (this), expected = *missing] (int result) {
+        if (safeThis == nullptr || result != 1 || safeThis->source != nullptr || safeThis->isBusy())
+            return;
 
-                                      if (const auto* stillMissing = safeThis->getScoreSource(); stillMissing != nullptr && *stillMissing == expected)
-                                          safeThis->chooseSourceFile (expected);
-                                  });
+        if (const auto* stillMissing = safeThis->getScoreSource(); stillMissing != nullptr && *stillMissing == expected)
+            safeThis->chooseSourceFile (expected);
+    });
 }
 
 void MainComponent::chooseSaveProjectAs()
@@ -1306,12 +1292,11 @@ void MainComponent::startSavingProjectAs (const juce::File& newFolder)
 
     auto outcome = std::make_shared<ProjectResult>();
 
-    startTask ("Copying the Project to " + newFolder.getFileName(),
-               [outcome, newFolder, toCopy = *project] (const TaskWindow::ProgressCallback& onProgress)
-               {
-                   *outcome = diffuscore::saveProjectAs (toCopy, newFolder, onProgress);
-               },
-               [this, outcome] (bool) { savedProjectAs (std::move (*outcome)); });
+    auto copyProject = [outcome, newFolder, toCopy = *project] (const TaskWindow::ProgressCallback& onProgress) {
+        *outcome = diffuscore::saveProjectAs (toCopy, newFolder, onProgress);
+    };
+    auto onFinished = [this, outcome] (bool) { savedProjectAs (std::move (*outcome)); };
+    startTask ("Copying the Project to " + newFolder.getFileName(), std::move (copyProject), std::move (onFinished));
 }
 
 void MainComponent::savedProjectAs (ProjectResult result)

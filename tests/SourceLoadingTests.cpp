@@ -234,11 +234,10 @@ TEST_CASE ("Decoding reports progress and stops when asked to", "[source]")
     auto reader = readerFor (makeWav (samples, 48000.0));
     std::vector<double> reported;
 
-    const auto result = decodeSource (*reader, "long.wav", plentyOfRam, [&] (double progress)
-                                      {
-                                          reported.push_back (progress);
-                                          return false;
-                                      });
+    const auto result = decodeSource (*reader, "long.wav", plentyOfRam, [&] (double progress) {
+        reported.push_back (progress);
+        return false;
+    });
 
     CHECK (result.source == nullptr);
     CHECK (result.cancelled);
@@ -254,11 +253,10 @@ TEST_CASE ("Decoding reports progress up to completion", "[source]")
     auto reader = readerFor (makeWav (samples, 48000.0));
     std::vector<double> reported;
 
-    const auto result = decodeSource (*reader, "long.wav", plentyOfRam, [&] (double progress)
-                                      {
-                                          reported.push_back (progress);
-                                          return true;
-                                      });
+    const auto result = decodeSource (*reader, "long.wav", plentyOfRam, [&] (double progress) {
+        reported.push_back (progress);
+        return true;
+    });
 
     REQUIRE (result.source != nullptr);
     CHECK_FALSE (result.cancelled);

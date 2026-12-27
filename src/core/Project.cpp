@@ -145,7 +145,7 @@ std::optional<ShapeSign> readShapeSign (const juce::XmlElement& element)
                                                ShapeSign::minimumHeightPercent, ShapeSign::maximumHeightPercent);
     else
         shape.risePercent = readSignPercent (element, slopePercentAttribute, shape.risePercent,
-                                              -ShapeSign::maximumSlopePercent, ShapeSign::maximumSlopePercent);
+                                             -ShapeSign::maximumSlopePercent, ShapeSign::maximumSlopePercent);
     if (shape.form == ShapeSign::Form::arrow && element.getStringAttribute (arrowheadAttribute) == "start")
         shape.arrowhead = SignTiming::Endpoint::start;
 
@@ -279,7 +279,7 @@ ProjectResult projectFromXml (const juce::XmlElement* xml, const juce::File& pro
     const auto version = xml->getIntAttribute (formatVersionAttribute);
     if (version > projectFormatVersion)
         return ProjectResult::refused ("\"" + projectFile.getFileName() + "\" was made with a newer version of DiffuScore. "
-                                       "Update DiffuScore to open it.");
+                                                                          "Update DiffuScore to open it.");
 
     Project project;
     project.file = projectFile;

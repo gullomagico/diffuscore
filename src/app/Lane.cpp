@@ -23,7 +23,8 @@ void paintControlBackground (juce::Graphics& g, juce::Rectangle<float> area, boo
 class MenuButton final : public juce::Button
 {
 public:
-    explicit MenuButton (const juce::String& name) : juce::Button (name)
+    explicit MenuButton (const juce::String& name)
+        : juce::Button (name)
     {
         setTooltip (name);
         setWantsKeyboardFocus (false); // the keys stay with the main window's commands
@@ -137,8 +138,7 @@ Lane::Lane (const SourceAnalyses& analysesToDraw, const LaneLayout& layout)
     addChildComponent (progressBar);
 
     menuButton = std::make_unique<MenuButton> ("Lane menu");
-    menuButton->onClick = [this]
-    {
+    menuButton->onClick = [this] {
         if (onMenuButtonClicked != nullptr)
             onMenuButtonClicked (*menuButton);
     };
@@ -150,27 +150,22 @@ Lane::LayerEntry Lane::makeEntry (const LayerLayout& layout, std::unique_ptr<Lay
 {
     const auto kind = layout.kind;
     auto layerMenuButton = std::make_unique<MenuButton> (describeLayer (kind) + " menu");
-    layerMenuButton->onClick = [this, kind, button = layerMenuButton.get()]
-    {
+    layerMenuButton->onClick = [this, kind, button = layerMenuButton.get()] {
         if (onLayerMenuButtonClicked != nullptr)
             onLayerMenuButtonClicked (kind, *button);
     };
 
-    const auto makeGrip = [this, kind] (Grip grip)
-    {
+    const auto makeGrip = [this, kind] (Grip grip) {
         auto component = std::make_unique<GripComponent> (grip);
-        component->onPress = [this, kind, grip]
-        {
+        component->onPress = [this, kind, grip] {
             if (onGripPressed != nullptr)
                 onGripPressed (kind, grip);
         };
-        component->onDrag = [this] (int distance)
-        {
+        component->onDrag = [this] (int distance) {
             if (onGripDragged != nullptr)
                 onGripDragged (distance);
         };
-        component->onRelease = [this]
-        {
+        component->onRelease = [this] {
             if (onGripReleased != nullptr)
                 onGripReleased();
         };
@@ -305,8 +300,7 @@ std::optional<LayerKind> Lane::getLayerWithGripsInFront() const
 
 void Lane::updateControlsOrder()
 {
-    const auto toFront = [] (const LayerEntry& entry)
-    {
+    const auto toFront = [] (const LayerEntry& entry) {
         for (auto* control : entry.getControls())
             control->toFront (false);
     };

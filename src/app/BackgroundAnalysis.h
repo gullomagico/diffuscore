@@ -45,11 +45,10 @@ public:
 private:
     void run() override
     {
-        result = analyse ([this] (double progressSoFar)
-                          {
-                              progress = progressSoFar;
-                              return ! threadShouldExit();
-                          });
+        result = analyse ([this] (double progressSoFar) {
+            progress = progressSoFar;
+            return ! threadShouldExit();
+        });
         finished = true;
     }
 

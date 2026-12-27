@@ -35,7 +35,11 @@ public:
 
     bool operator== (const VisibleRange&) const = default;
 
-    void zoomOutToWholeSource() noexcept { start = 0.0; length = sourceDuration; }
+    void zoomOutToWholeSource() noexcept
+    {
+        start = 0.0;
+        length = sourceDuration;
+    }
 
     /** Moves by this many seconds (negative = towards the start), stopping at the start and end of the Source. */
     void move (double seconds);

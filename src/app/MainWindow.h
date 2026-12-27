@@ -19,6 +19,9 @@ public:
 
     void closeButtonPressed() override;
 
+    /** Opens the Project named at launch (see MainComponent::openProjectAt()). */
+    void openProjectAt (const juce::File& folderOrProjectFile);
+
     /** Quits, after asking to save the open Project's unsaved changes, if any. */
     void quitAfterAskingToSave();
 

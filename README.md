@@ -33,7 +33,7 @@ cmake --build --preset debug
 ctest --preset debug
 ```
 
-The app is built at `build/src/app/DiffuScore_artefacts/Debug/DiffuScore`; run it with `./build/src/app/DiffuScore_artefacts/Debug/DiffuScore`. JUCE's sources need about 2 GB of RAM per compiler job: on a machine with little memory, limit the parallel jobs, e.g. `cmake --build --preset debug -j2`.
+The app is built at `build/src/app/DiffuScore_artefacts/Debug/DiffuScore`; run it with `./build/src/app/DiffuScore_artefacts/Debug/DiffuScore`. Add the path of a Project (its folder or its `.diffuscore` file) to open it at launch. JUCE's sources need about 2 GB of RAM per compiler job: on a machine with little memory, limit the parallel jobs, e.g. `cmake --build --preset debug -j2`.
 
 ### Release build
 

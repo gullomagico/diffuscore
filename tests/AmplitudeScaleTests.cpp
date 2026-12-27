@@ -19,8 +19,7 @@ TEST_CASE ("Linear: height in proportion to the magnitude, full scale at the edg
 
 TEST_CASE ("Decibel: height linear in dB, the Decibel floor at the zero line and 0 dBFS at the edge", "[amplitude-scale]")
 {
-    const auto decibel = [] (float magnitude, DecibelFloor floor = DecibelFloor::minus60)
-    { return getHeightFraction (magnitude, AmplitudeScale::decibel, floor); };
+    const auto decibel = [] (float magnitude, DecibelFloor floor = DecibelFloor::minus60) { return getHeightFraction (magnitude, AmplitudeScale::decibel, floor); };
 
     SECTION ("0 dBFS reaches the edge, and above full scale stops there")
     {

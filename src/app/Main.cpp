@@ -1,5 +1,7 @@
 #include "MainWindow.h"
 
+#include <ProjectFolder.h>
+
 #include <juce_gui_basics/juce_gui_basics.h>
 
 namespace diffuscore
@@ -15,6 +17,10 @@ public:
     {
         juce::LookAndFeel::setDefaultLookAndFeel (&lookAndFeel);
         mainWindow = std::make_unique<MainWindow> (getApplicationName());
+
+        // The array, not the command line passed here: only it keeps spaces and quotes in a path as they are.
+        if (const auto toOpen = projectFromLaunchArguments (getCommandLineParameterArray(), juce::File::getCurrentWorkingDirectory()))
+            mainWindow->openProjectAt (*toOpen);
     }
 
     void shutdown() override

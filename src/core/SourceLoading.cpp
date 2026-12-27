@@ -69,11 +69,11 @@ std::optional<juce::String> refusalBeforeDecoding (const SourceFormat& format, j
 
     if (format.numChannels > maxChannels)
         return "DiffuScore supports mono and stereo files. This file has "
-               + juce::String (format.numChannels) + " Channels.";
+             + juce::String (format.numChannels) + " Channels.";
 
     if (format.lengthInFrames > std::numeric_limits<int>::max())
         return juce::String ("This file is too long: DiffuScore can load at most ")
-               + juce::String (std::numeric_limits<int>::max()) + " frames per Channel.";
+             + juce::String (std::numeric_limits<int>::max()) + " frames per Channel.";
 
     if (estimatedDecodedBytes (format) > availableRamBytes)
         return notEnoughMemory (format) + ", but only " + describeBytes (availableRamBytes) + " of RAM is available.";
@@ -87,8 +87,8 @@ std::optional<juce::String> refusalBeforeCopying (juce::int64 fileBytes, juce::i
         return std::nullopt;
 
     return "Not enough free disk space to copy this file into the Project: it takes "
-           + juce::File::descriptionOfSizeInBytes (fileBytes) + ", but only "
-           + juce::File::descriptionOfSizeInBytes (std::max<juce::int64> (freeBytes, 0)) + " is free.";
+         + juce::File::descriptionOfSizeInBytes (fileBytes) + ", but only "
+         + juce::File::descriptionOfSizeInBytes (std::max<juce::int64> (freeBytes, 0)) + " is free.";
 }
 
 SourceLoadResult decodeSource (juce::AudioFormatReader& reader,

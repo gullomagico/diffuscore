@@ -12,15 +12,13 @@ namespace
 /** A polynomial fit of matplotlib's magma (within 5/255 per component), sampled into a lookup table. */
 const std::array<juce::PixelARGB, 256>& magma()
 {
-    static const auto table = []
-    {
+    static const auto table = [] {
         std::array<juce::PixelARGB, 256> colours;
 
         for (size_t i = 0; i < colours.size(); ++i)
         {
             const auto t = (double) i / (double) (colours.size() - 1);
-            const auto component = [t] (std::array<double, 7> c)
-            {
+            const auto component = [t] (std::array<double, 7> c) {
                 const auto value = c[0] + t * (c[1] + t * (c[2] + t * (c[3] + t * (c[4] + t * (c[5] + t * c[6])))));
                 return (juce::uint8) juce::roundToInt (juce::jlimit (0.0, 1.0, value) * 255.0);
             };
@@ -51,8 +49,7 @@ juce::Image renderSpectrogramImage (const Spectrogram& analysed, const VisibleRa
     juce::Image image (juce::Image::ARGB, width, height, false);
     const juce::Image::BitmapData pixels (image, juce::Image::BitmapData::writeOnly);
 
-    const auto columnAt = [&] (int x)
-    {
+    const auto columnAt = [&] (int x) {
         // The column under the left edge of physical pixel x.
         const auto seconds = range.timeAt ((double) x / width);
         return analysed.secondsPerColumn > 0.0 ? (int) std::floor (seconds / analysed.secondsPerColumn) : 0;

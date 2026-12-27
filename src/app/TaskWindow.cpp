@@ -11,11 +11,10 @@ TaskWindow::TaskWindow (const juce::String& title, juce::Component* parent, Task
 
 void TaskWindow::run()
 {
-    task ([this] (double progressSoFar)
-          {
-              setProgress (progressSoFar);
-              return ! threadShouldExit();
-          });
+    task ([this] (double progressSoFar) {
+        setProgress (progressSoFar);
+        return ! threadShouldExit();
+    });
 }
 
 void TaskWindow::threadComplete (bool userPressedCancel)

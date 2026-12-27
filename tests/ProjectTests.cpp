@@ -160,10 +160,10 @@ TEST_CASE ("A project file with missing optional elements opens with defaults", 
 
 TEST_CASE ("A Layout in a project file uses the factory default for any part that is missing or not valid", "[project]")
 {
-    const auto readLayout = [] (const juce::String& layoutXml)
-    {
+    const auto readLayout = [] (const juce::String& layoutXml) {
         const auto result = readText (R"(<DiffuScoreProject formatVersion="1"><Sources><Source path="Sources/a.wav"/></Sources>
-                                         <Scores><Score source="Sources/a.wav">)" + layoutXml + "</Score></Scores></DiffuScoreProject>");
+                                         <Scores><Score source="Sources/a.wav">)"
+                                      + layoutXml + "</Score></Scores></DiffuScoreProject>");
         REQUIRE (result.project.has_value());
         REQUIRE (result.project->scores.size() == 1);
         return result.project->scores[0].layout;

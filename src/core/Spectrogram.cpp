@@ -163,8 +163,7 @@ std::vector<SpectrogramPixelRows> spectrogramRowsForPixels (int height, Frequenc
     std::vector<SpectrogramPixelRows> pixels ((size_t) std::max (0, height));
 
     // The row edge, from 0 to numRows, at the bottom of pixel row fromBottom (the top of the image at height).
-    const auto rowEdgeAt = [height, scale] (int fromBottom)
-    {
+    const auto rowEdgeAt = [height, scale] (int fromBottom) {
         if (scale == FrequencyScale::mel)
             return (int) ((juce::int64) fromBottom * numRows / height); // in whole numbers, so every pixel row is exact
 

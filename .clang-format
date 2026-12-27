@@ -1,4 +1,7 @@
-# JUCE-like style: Allman braces, 4-space indent, space before non-empty parentheses.
+# JUCE-like style: Allman braces, 4-space indent, space before non-empty parentheses,
+# and a space after `!`, C-style casts and `template`.
+# ColumnLimit 0 keeps manual line breaks. A lambda is the exception to Allman: its opening brace stays on the
+# same line, which lets short lambdas fit on one line and long ones indent like any other block.
 Language: Cpp
 BasedOnStyle: LLVM
 Standard: c++20
@@ -6,17 +9,25 @@ ColumnLimit: 0
 IndentWidth: 4
 TabWidth: 4
 UseTab: Never
-BreakBeforeBraces: Allman
+BreakBeforeBraces: Custom
 SpaceBeforeParens: NonEmptyParentheses
-SpaceAfterTemplateKeyword: false
+SpaceAfterCStyleCast: true
+SpaceAfterLogicalNot: true
+SpaceAfterTemplateKeyword: true
 PointerAlignment: Left
 ReferenceAlignment: Left
 AccessModifierOffset: -4
 NamespaceIndentation: None
 FixNamespaceComments: true
 IndentCaseLabels: true
+IndentPPDirectives: BeforeHash
+PPIndentWidth: 1
 AlignAfterOpenBracket: Align
-AllowShortFunctionsOnASingleLine: Inline
+AlignOperands: AlignAfterOperator
+AlignTrailingComments: Leave
+BreakBeforeBinaryOperators: NonAssignment
+AllowShortCaseLabelsOnASingleLine: true
+AllowShortFunctionsOnASingleLine: All
 AllowShortIfStatementsOnASingleLine: Never
 AllowShortLoopsOnASingleLine: false
 AllowShortLambdasOnASingleLine: All
@@ -24,8 +35,24 @@ AlwaysBreakTemplateDeclarations: Yes
 BreakConstructorInitializers: BeforeComma
 BreakInheritanceList: AfterComma
 ConstructorInitializerIndentWidth: 4
-PackConstructorInitializers: Never
+PackConstructorInitializers: CurrentLine
 Cpp11BracedListStyle: false
 SpaceBeforeCpp11BracedList: true
 SortIncludes: CaseSensitive
 IncludeBlocks: Preserve
+# DBG's `<<` chains are aligned by hand.
+WhitespaceSensitiveMacros: [DBG]
+BraceWrapping:
+  AfterCaseLabel: true
+  AfterClass: true
+  AfterControlStatement: Always
+  AfterEnum: true
+  AfterExternBlock: true
+  AfterFunction: true
+  AfterNamespace: true
+  AfterStruct: true
+  AfterUnion: true
+  BeforeCatch: true
+  BeforeElse: true
+  BeforeLambdaBody: false
+  BeforeWhile: false

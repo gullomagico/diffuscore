@@ -126,13 +126,11 @@ void addVisibleEllipse (juce::Path& path, double left, double right, double clip
     if (first >= last)
         return;
 
-    const auto addQuarter = [&] (double fromX, double toX, bool leftHalf, bool upper)
-    {
+    const auto addQuarter = [&] (double fromX, double toX, bool leftHalf, bool upper) {
         if (std::abs (fromX - toX) < 0.0001)
             return;
 
-        const auto angleAt = [&] (double x)
-        {
+        const auto angleAt = [&] (double x) {
             const auto distance = leftHalf ? x - left : right - x;
             return 2.0 * std::asin (std::sqrt (std::clamp (distance / width, 0.0, 0.5)));
         };
@@ -141,14 +139,12 @@ void addVisibleEllipse (juce::Path& path, double left, double right, double clip
         const auto tangentScale = (4.0 / 3.0) * std::tan ((toAngle - fromAngle) * 0.25);
         const auto radiusX = (leftHalf ? 0.5 : -0.5) * width;
         const auto radiusY = upper ? -(double) yRadius : (double) yRadius;
-        const auto at = [&] (double x, double angle)
-        {
+        const auto at = [&] (double x, double angle) {
             return juce::Point<float> { (float) x, y + (float) (radiusY * std::sin (angle)) };
         };
-        const auto tangent = [&] (double angle)
-        {
+        const auto tangent = [&] (double angle) {
             return juce::Point<float> { (float) (radiusX * std::sin (angle) * tangentScale),
-                                       (float) (radiusY * std::cos (angle) * tangentScale) };
+                                        (float) (radiusY * std::cos (angle) * tangentScale) };
         };
         const auto from = at (fromX, fromAngle);
         const auto to = at (toX, toAngle);
@@ -196,8 +192,7 @@ public:
             text.setName ("Text");
             text.setTextToShowWhenEmpty ("Text", juce::Colours::lightgrey);
             text.setText (appearance->text, false);
-            text.onTextChange = [this]
-            {
+            text.onTextChange = [this] {
                 apply.setEnabled (text.getText().trim().isNotEmpty());
                 preview();
             };
@@ -402,8 +397,7 @@ std::optional<LanesView::SignPlacement> LanesView::signPlacement (const Sign& si
     if (end < range->getStart() || start > range->getEnd())
         return std::nullopt;
 
-    const auto xAt = [&] (double seconds)
-    {
+    const auto xAt = [&] (double seconds) {
         const auto fraction = std::clamp (range->fractionOf (seconds), 0.0, 1.0);
         return lane.getX() + std::min (lane.getWidth() - 1, juce::roundToInt (fraction * lane.getWidth()));
     };
@@ -432,21 +426,21 @@ std::optional<LanesView::SignPlacement> LanesView::signPlacement (const Sign& si
         const juce::Point<int> handle { endX, y };
         // Separate the handles vertically when a short interval puts them at nearly the same x.
         placement.endHandle = placement.startHandle && endX - anchor.x < pointGap + endHandleSize / 2
-                                  ? separateEndHandle (handle, lane) : handle;
+                                ? separateEndHandle (handle, lane)
+                                : handle;
     }
 
     return placement;
 }
 
 LanesView::SignPlacement LanesView::shapePlacement (const Sign& sign, const ShapeSign& shape, const VisibleRange& range,
-                                                   juce::Rectangle<int> lane, bool selected) const
+                                                    juce::Rectangle<int> lane, bool selected) const
 {
     SignPlacement placement;
     const auto area = lane.toFloat();
     const auto height = area.getHeight();
     const auto timed = sign.timing.endSeconds.has_value();
-    const auto xAt = [&] (double time)
-    {
+    const auto xAt = [&] (double time) {
         // Preserve the projection for long intervals. Saturate only values that could overflow the geometry.
         return area.getX() + std::clamp (range.fractionOf (time) * area.getWidth(), -1e100, 1e100);
     };
@@ -520,8 +514,7 @@ LanesView::SignPlacement LanesView::shapePlacement (const Sign& sign, const Shap
         }
     }
 
-    const auto handleAt = [&] (double x, float y)
-    {
+    const auto handleAt = [&] (double x, float y) {
         const auto pixelX = std::clamp (juce::roundToInt (x), lane.getX(), lane.getRight() - 1);
         const auto pixelY = std::clamp (juce::roundToInt (y), lane.getY(), lane.getBottom() - 1);
         return juce::Point<int> { pixelX, pixelY };
@@ -540,7 +533,8 @@ LanesView::SignPlacement LanesView::shapePlacement (const Sign& sign, const Shap
             {
                 const auto end = handleAt (right, rightY);
                 placement.endHandle = placement.startHandle && pointBounds (*placement.startHandle).intersects (pointBounds (end))
-                                          ? separateEndHandle (end, lane) : end;
+                                        ? separateEndHandle (end, lane)
+                                        : end;
             }
         }
     }
@@ -552,8 +546,7 @@ void LanesView::paintSigns (juce::Graphics& g, size_t laneIndex) const
 {
     auto& lane = *laneList[laneIndex];
 
-    const auto paintSign = [&] (const Sign& sign, bool selected)
-    {
+    const auto paintSign = [&] (const Sign& sign, bool selected) {
         if (sign.laneIndex != laneIndex)
             return;
 
@@ -639,8 +632,7 @@ std::optional<LanesView::SignHit> LanesView::signAt (juce::Point<float> position
         const auto* shape = std::get_if<ShapeSign> (&sign.appearance);
         const auto overStart = isOver (placement->startHandle);
         const auto overEnd = isOver (placement->endHandle);
-        if (overStart && (! overEnd || position.getDistanceSquaredFrom (placement->startHandle->toFloat())
-                                          < position.getDistanceSquaredFrom (placement->endHandle->toFloat())))
+        if (overStart && (! overEnd || position.getDistanceSquaredFrom (placement->startHandle->toFloat()) < position.getDistanceSquaredFrom (placement->endHandle->toFloat())))
             return SignHit { i - 1, SignTiming::Endpoint::start };
         if (overEnd)
             return SignHit { i - 1, SignTiming::Endpoint::end };
@@ -836,8 +828,7 @@ void LanesView::showSignMenu (const juce::MouseEvent& event, std::optional<size_
 
     const auto anchor = event.getPosition();
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetScreenArea (juce::Rectangle<int> (1, 1).withPosition (event.getScreenPosition())),
-                        [safeThis = juce::Component::SafePointer (this), placement, pastedSign, index, anchor, revision = sheetRevision] (int result) mutable
-                        {
+                        [safeThis = juce::Component::SafePointer (this), placement, pastedSign, index, anchor, revision = sheetRevision] (int result) mutable {
                             if (result == 0 || safeThis == nullptr || safeThis->sheetRevision != revision)
                                 return;
 
@@ -884,8 +875,7 @@ void LanesView::showSignEditor (Sign draft, std::optional<size_t> index, juce::P
     auto content = std::make_unique<SignEditor> (draft, index.has_value());
     signEdit = SignEdit { std::move (draft), index, id };
     const auto safeThis = juce::Component::SafePointer (this);
-    content->onChange = [safeThis, id] (Sign sign)
-    {
+    content->onChange = [safeThis, id] (Sign sign) {
         if (safeThis == nullptr || ! safeThis->signEdit || safeThis->signEdit->id != id)
             return;
 
@@ -896,13 +886,11 @@ void LanesView::showSignEditor (Sign draft, std::optional<size_t> index, juce::P
             safeThis->positionSignEditor();
         safeThis->repaint();
     };
-    content->onCancel = [safeThis, id]
-    {
+    content->onCancel = [safeThis, id] {
         if (safeThis != nullptr)
             safeThis->closeSignEditor (id);
     };
-    content->onConfirm = [safeThis, id, index, revision = sheetRevision] (Sign sign)
-    {
+    content->onConfirm = [safeThis, id, index, revision = sheetRevision] (Sign sign) {
         if (safeThis == nullptr || ! safeThis->signEdit || safeThis->signEdit->id != id
             || safeThis->sheetRevision != revision)
             return;
