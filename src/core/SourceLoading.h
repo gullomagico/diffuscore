@@ -35,6 +35,8 @@ struct SourceFormat
     juce::int64 lengthInFrames = 0;
     double sampleRate = 0.0;
 
+    double getDurationSeconds() const noexcept { return sampleRate > 0.0 ? (double) lengthInFrames / sampleRate : 0.0; }
+
     bool operator== (const SourceFormat&) const = default;
 };
 

@@ -714,12 +714,8 @@ void LanesView::dragSign (juce::Point<float> position)
     }
     else
     {
-        const auto duration = range->getSourceDuration();
-        if (const auto limit = original.timing.latestStart (duration); limit && movedInTime)
-        {
-            const auto time = std::clamp (original.timing.startSeconds + delta.x * secondsPerPixel, 0.0, *limit);
-            draft.timing = original.timing.startingAt (time, duration);
-        }
+        if (movedInTime)
+            draft.timing = original.timing.movedTo (original.timing.startSeconds + delta.x * secondsPerPixel, range->getSourceDuration());
 
         draft.laneIndex = laneAtY (position.y).value_or (drag.draft.laneIndex);
         if (! juce::exactlyEqual (delta.y, 0.0f) || draft.laneIndex != original.laneIndex)

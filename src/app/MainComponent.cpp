@@ -586,7 +586,7 @@ juce::ApplicationCommandTarget* MainComponent::getNextCommandTarget()
 
 void MainComponent::getAllCommands (juce::Array<juce::CommandID>& ids)
 {
-    ids.addArray ({ newProject, openProject, saveProject, saveProjectAs, closeProject, addSource, locateSource, audioSettings, openPreferences,
+    ids.addArray ({ newProject, openProject, saveProject, saveProjectAs, closeProject, addSource, locateSource, replaceSource, audioSettings, openPreferences,
                     playPause, stopPlayback, zoomIn, zoomOut, zoomOutToWholeSource, toggleFollow, toggleLayoutEditing, useLayoutAsDefault,
                     undoScoreEdit, redoScoreEdit, amplitudeScaleLinear, amplitudeScaleDecibel, frequencyScaleMel, frequencyScaleLinear });
 
@@ -651,6 +651,12 @@ void MainComponent::getCommandInfo (juce::CommandID commandID, juce::Application
     {
         result.setInfo ("Locate Source...", "Copies a replacement for the Score's missing Source into the Project", "File", 0);
         result.setActive (score != nullptr && source == nullptr && ! isBusy());
+    }
+    else if (commandID == replaceSource)
+    {
+        // In Editor mode only: the only mode so far.
+        result.setInfo ("Replace Source...", "Copies another audio file into the Project in place of the Score's Source, keeping the times of its Signs", "File", 0);
+        result.setActive (score != nullptr && source != nullptr && ! isBusy());
     }
     else if (commandID == audioSettings)
     {
@@ -776,6 +782,10 @@ bool MainComponent::perform (const InvocationInfo& info)
         case locateSource:
             if (const auto* missing = getScoreSource(); missing != nullptr && source == nullptr)
                 chooseSourceFile (*missing);
+            return true;
+        case replaceSource:
+            if (const auto* present = getScoreSource(); present != nullptr && source != nullptr)
+                chooseSourceFile (*present);
             return true;
         case audioSettings:
             showAudioSettings();
@@ -1100,11 +1110,19 @@ void MainComponent::openProjectAt (const juce::File& folderOrProjectFile)
 
 void MainComponent::chooseSourceFile (std::optional<ProjectSource> replaced)
 {
-    const auto title = replaced.has_value() ? "Locate a replacement for \"" + replaced->fileName + "\""
+    const auto title = replaced.has_value() ? (source != nullptr ? "Replace \"" : "Locate a replacement for \"") + replaced->fileName + "\""
                                             : juce::String ("Add the audio file of the piece");
 
     chooseFile (title, {}, supportedFileWildcard(), juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
-                [this, replaced] (const juce::File& chosen) { startAddingSource (chosen, replaced); });
+                [this, replaced, projectFile = project->file] (const juce::File& chosen)
+                {
+                    // Only for the same Source of the same Project: another may have been opened meanwhile.
+                    const auto* current = getScoreSource();
+                    const auto isSameSource = replaced.has_value() ? current != nullptr && *current == *replaced : current == nullptr;
+
+                    if (project.has_value() && project->file == projectFile && isSameSource)
+                        startAddingSource (chosen, replaced);
+                });
 }
 
 void MainComponent::startTask (const juce::String& title, TaskWindow::Task task, TaskWindow::FinishedCallback onFinished)
@@ -1170,18 +1188,14 @@ void MainComponent::sourceAdded (juce::File original, SourceCopyResult copy, Sou
     }
 
     const ProjectSource added { copy.copy.getFileName(), { load.source->getNumChannels(), load.source->getLengthInFrames(), load.source->sampleRate } };
-    std::optional<juce::String> mismatch;
 
     const auto addTo = [&] (const Project& to)
     {
         return replaced.has_value() ? withSourceReplaced (to, replaced->fileName, added) : withSourceAdded (to, added, preferences.defaultLayout);
     };
 
-    if (replaced.has_value())
-        mismatch = describeSourceMismatch (replaced->format, added.format);
-
-    // The project file lists the Source at once, so it never holds a copy it doesn't list (ADR-0011); a change to the
-    // Score not yet saved stays unsaved.
+    // The project file lists the Source at once, so it never misses one its Score needs (ADR-0011); a Source
+    // just replaced keeps its copy, no longer listed (ADR-0014). A change to the Score not yet saved stays unsaved.
     *project = addTo (*project);
 
     if (const auto saved = addTo (savedProject); writeProject (saved).wasOk())
@@ -1193,8 +1207,17 @@ void MainComponent::sourceAdded (juce::File original, SourceCopyResult copy, Sou
     setSource (std::move (load.source));
     projectChanged();
 
-    if (mismatch.has_value())
-        showWarning ("\"" + added.fileName + "\" replaces \"" + replaced->fileName + "\"", *mismatch);
+    if (replaced.has_value())
+    {
+        juce::StringArray warnings;
+
+        for (const auto& warning : { describeSourceMismatch (replaced->format, added.format), describeSignsBeyondSource (*project, added.fileName) })
+            if (warning.has_value())
+                warnings.add (*warning);
+
+        if (! warnings.isEmpty())
+            showWarning ("\"" + added.fileName + "\" replaces \"" + replaced->fileName + "\"", warnings.joinIntoString ("\n\n"));
+    }
 
     showPlaybackRefusal();
 }

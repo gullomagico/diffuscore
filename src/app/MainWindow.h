@@ -7,7 +7,7 @@ namespace diffuscore
 class MainComponent;
 
 /** The resizable main window, titled after the open Project, with the menu bar (File → New Project, Open Project,
-    Save, Save Project As, Close Project, Add Source, Locate Source, Audio Settings, Preferences, Quit; Transport →
+    Save, Save Project As, Close Project, Add Source, Locate Source, Replace Source, Audio Settings, Preferences, Quit; Transport →
     Play/Pause, Stop; View → Zoom, Follow, Layout Editing, the Score's scales, Use this Layout as Default for New
     Scores). */
 class MainWindow final : public juce::DocumentWindow,

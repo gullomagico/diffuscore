@@ -66,6 +66,7 @@ juce::PopupMenu MainWindow::getMenuForIndex (int topLevelMenuIndex, const juce::
         menu.addSeparator();
         menu.addCommandItem (&commandManager, MainComponent::addSource);
         menu.addCommandItem (&commandManager, MainComponent::locateSource);
+        menu.addCommandItem (&commandManager, MainComponent::replaceSource);
         menu.addSeparator();
         menu.addCommandItem (&commandManager, MainComponent::audioSettings);
         menu.addCommandItem (&commandManager, MainComponent::openPreferences);

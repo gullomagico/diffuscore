@@ -359,6 +359,28 @@ std::optional<juce::String> describeSourceMismatch (const SourceFormat& recorded
     if (differences.isEmpty())
         return std::nullopt;
 
-    return "It differs from the Source this Project was built on: " + differences.joinIntoString ("; ") + ".";
+    return "It differs from the Source it replaces: " + differences.joinIntoString ("; ") + ".";
+}
+
+std::optional<juce::String> describeSignsBeyondSource (const Project& project, const juce::String& fileName)
+{
+    const auto* source = project.findSource (fileName);
+
+    if (source == nullptr || source->format.getDurationSeconds() <= 0.0)
+        return std::nullopt;
+
+    const auto duration = source->format.getDurationSeconds();
+    std::ptrdiff_t count = 0;
+
+    for (const auto& score : project.scores)
+        if (score.sourceFileName == fileName)
+            count += std::count_if (score.signs.begin(), score.signs.end(), [duration] (const auto& sign) { return sign.timing.getEnd() > duration; });
+
+    if (count == 0)
+        return std::nullopt;
+
+    return juce::String (count) + (count == 1 ? " Sign extends" : " Signs extend")
+         + " beyond the end of this Source. The Sheet shows only what falls within it, but the Score keeps the original times:"
+           " replace this Source with a longer one to see the rest.";
 }
 } // namespace diffuscore

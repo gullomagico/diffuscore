@@ -417,3 +417,93 @@ TEST_CASE ("A replacement Source that differs from the one recorded is described
     REQUIRE (length.has_value());
     CHECK_THAT (length->toStdString(), ContainsSubstring ("length"));
 }
+
+TEST_CASE ("Signs keep their times through a shorter replacement, saved and reopened, and the original's return", "[project]")
+{
+    TestFolder test;
+    const auto original = writeOriginal (test.folder.getChildFile ("piece.wav"), someBytes (1000));
+    const auto substitute = writeOriginal (test.folder.getChildFile ("substitute.wav"), someBytes (400));
+    auto project = createIn (test.folder.getChildFile ("Piece"));
+    const auto layout = Layout::getDefault().withAmplitudeScale (AmplitudeScale::decibel);
+    const SourceFormat originalFormat { 2, 480000, 48000.0 }; // 10 s
+    const auto originalCopy = copySourceIntoProject (original, project);
+    REQUIRE (originalCopy.copy.existsAsFile());
+    project = withSourceAdded (project, { originalCopy.copy.getFileName(), originalFormat }, layout);
+
+    const std::vector<Sign> signs { { 0, { 8.0 }, 0.5, 0xffffffff, TextSign { "Hidden" } },
+                                    { 1, { 2.0, 6.5 }, 0.25, 0xffff0000, ShapeSign { ShapeSign::Form::arrow } } };
+    project.scores[0].signs = signs;
+
+    const auto replaceSavedAndReopened = [&] (const juce::File& file, const SourceFormat& format)
+    {
+        const auto copy = copySourceIntoProject (file, project);
+        REQUIRE (copy.copy.existsAsFile());
+        CHECK (readBytes (copy.copy) == readBytes (file));
+        project = withSourceReplaced (project, project.sources[0].fileName, { copy.copy.getFileName(), format });
+        REQUIRE (writeProject (project).wasOk());
+        const auto reopened = readProject (project.getFolder());
+        REQUIRE (reopened.project.has_value());
+        project = *reopened.project;
+        REQUIRE (project.sources.size() == 1);
+        CHECK (project.sources[0].format == format);
+        CHECK (readBytes (project.getSourceFile (project.sources[0])) == readBytes (file));
+        REQUIRE (project.scores.size() == 1);
+        CHECK (project.scores[0].sourceFileName == project.sources[0].fileName);
+        CHECK (project.scores[0].signs == signs);
+        CHECK (project.scores[0].layout == layout);
+    };
+
+    replaceSavedAndReopened (substitute, { 2, 220500, 44100.0 }); // 5 s
+    replaceSavedAndReopened (original, originalFormat);
+}
+
+TEST_CASE ("Signs that extend beyond the end of their Source are described, by elapsed time", "[project]")
+{
+    const auto withSigns = [] (const std::vector<SignTiming>& timings, const SourceFormat& format)
+    {
+        auto project = withSourceAdded ({}, { "piece.wav", format }, Layout::getDefault());
+        for (const auto& timing : timings)
+            project.scores[0].signs.push_back ({ 0, timing, 0.5, 0xffffffff, TextSign { "Fade" } });
+        return project;
+    };
+    const SourceFormat fiveSeconds { 2, 220500, 44100.0 };
+
+    // Up to the very end, a Sign is within the Source.
+    CHECK_FALSE (describeSignsBeyondSource (withSigns ({ { 5.0 }, { 1.0, 5.0 } }, fiveSeconds), "piece.wav").has_value());
+
+    const auto one = describeSignsBeyondSource (withSigns ({ { 1.0 }, { 4.0, 5.5 } }, fiveSeconds), "piece.wav");
+    REQUIRE (one.has_value());
+    CHECK_THAT (one->toStdString(), ContainsSubstring ("1 Sign extends"));
+
+    auto project = withSigns ({ { 1.0 }, { 4.0, 5.5 }, { 8.0 } }, fiveSeconds);
+    const auto two = describeSignsBeyondSource (project, "piece.wav");
+    REQUIRE (two.has_value());
+    CHECK_THAT (two->toStdString(), ContainsSubstring ("2 Signs extend"));
+
+    SECTION ("Over every Score built on the Source, and no other")
+    {
+        project.sources.push_back ({ "other.wav", fiveSeconds });
+        project.scores.push_back (project.scores[0]);
+        project.scores.push_back (project.scores[0]);
+        project.scores[2].sourceFileName = "other.wav";
+
+        const auto described = describeSignsBeyondSource (project, "piece.wav");
+        REQUIRE (described.has_value());
+        CHECK_THAT (described->toStdString(), ContainsSubstring ("4 Signs extend"));
+    }
+}
+
+TEST_CASE ("Moving a Sign keeps it within the Source, but never changes the times of one that extends beyond it", "[project]")
+{
+    const SignTiming interval { 2.0, 6.5 };
+
+    CHECK (interval.movedTo (3.0, 10.0) == SignTiming { 3.0, 7.5 });
+    CHECK (interval.movedTo (-1.0, 10.0) == SignTiming { 0.0, 4.5 });
+    CHECK (interval.movedTo (9.0, 10.0) == SignTiming { 5.5, 10.0 });
+    CHECK (SignTiming { 2.0 }.movedTo (12.0, 10.0) == SignTiming { 10.0 });
+
+    // Under a shorter replacement Source: clipped but short enough to fit, longer than the Source, or hidden.
+    CHECK (interval.movedTo (2.01, 5.0) == interval);
+    CHECK (interval.movedTo (1.0, 4.0) == interval);
+    CHECK (SignTiming { 8.0 }.movedTo (4.0, 5.0) == SignTiming { 8.0 });
+}

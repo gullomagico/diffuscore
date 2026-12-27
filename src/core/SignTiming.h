@@ -35,6 +35,14 @@ struct SignTiming
         return { seconds, endSeconds ? std::optional (std::min (*endSeconds + shift, sourceDuration)) : std::nullopt };
     }
 
+    /** Moves the Sign as near to a new start as the Source allows, keeping its duration. One that extends beyond the
+        end of a shorter replacement Source keeps its times, so they are intact once the original returns (ADR-0014). */
+    SignTiming movedTo (double seconds, double sourceDuration) const noexcept
+    {
+        const auto limit = latestStart (sourceDuration);
+        return limit && getEnd() <= sourceDuration ? startingAt (std::clamp (seconds, 0.0, *limit), sourceDuration) : *this;
+    }
+
     /** Moves a visible endpoint, keeping the other fixed, even if a shorter replacement Source hides it. */
     SignTiming withEndpoint (Endpoint endpoint, double seconds, double sourceDuration) const noexcept
     {

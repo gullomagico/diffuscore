@@ -13,7 +13,7 @@
 namespace diffuscore
 {
 /** One of a Project's Sources: its copy of the original audio file, by name in the Project's Sources folder, and the
-    format it had when added, so a replacement for a missing one can be compared with it. */
+    format it had when added, so a replacement can be compared with it. */
 struct ProjectSource
 {
     juce::String fileName;
@@ -96,10 +96,14 @@ ProjectResult projectFromXml (const juce::XmlElement* xml, const juce::File& pro
 Project withSourceAdded (const Project& project, const ProjectSource& source, const Layout& layout);
 
 /** This Project with the Source of this file name replaced by this one, under every Score built on it, which keeps
-    its Layout. Unchanged if there is no such Source. */
+    its Layout and its Signs at their elapsed times (ADR-0014). Unchanged if there is no such Source. */
 Project withSourceReplaced (const Project& project, const juce::String& fileName, const ProjectSource& replacement);
 
-/** How a replacement for a missing Source differs from the format recorded for it, for a warning: its Channels,
+/** How a replacement Source differs from the format recorded for it, for a warning: its Channels,
     sample rate or length; nothing if it does not, or if nothing was recorded. */
 std::optional<juce::String> describeSourceMismatch (const SourceFormat& recorded, const SourceFormat& replacement);
+
+/** How many Signs extend beyond the end of the Source of this file name, over every Score built on it, for a warning
+    once it has replaced a longer one (ADR-0014); nothing if none does, or the Source's length is not recorded. */
+std::optional<juce::String> describeSignsBeyondSource (const Project& project, const juce::String& fileName);
 } // namespace diffuscore

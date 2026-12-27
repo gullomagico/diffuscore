@@ -25,7 +25,8 @@ class RecentProjectsView;
     with an empty Project, an invitation to add its Source. With a Score, it
     shows the Source in Lanes, as the Score's Layout arranges them (ADR-0010), under a time ruler and the Overview,
     following the Playhead (Follow) as the Preferences say, and its details in the bottom bar; a Score whose Source is
-    missing shows its Lanes empty, and DiffuScore offers to locate a replacement.
+    missing shows its Lanes empty, and DiffuScore offers to locate a replacement. A Source that is present can be
+    replaced too, the Score keeping its Layout and the times of its Signs (ADR-0014).
 
     Sign and Layout edits share the Score's undo and redo history. The title marks a Project that differs from its
     last saved state. Zoom, the Visible Range and the Transport are not saved, and a Project always opens on the
@@ -61,6 +62,7 @@ public:
         closeProject,
         addSource,
         locateSource,
+        replaceSource,
         useLayoutAsDefault,
         undoScoreEdit,
         redoScoreEdit,
@@ -171,7 +173,8 @@ private:
     void chooseNewProject();
     void chooseProjectToOpen();
     void openProjectAt (const juce::File& folderOrProjectFile);
-    /** Asks for an audio file, then adds it to the empty Project, or puts it in place of the Source replaced. */
+    /** Asks for an audio file, then adds it to the empty Project, or puts it in place of the Source replaced,
+        whose own copy stays in the Sources folder: it may be the performer's only one. */
     void chooseSourceFile (std::optional<ProjectSource> replaced);
     void startAddingSource (const juce::File& original, std::optional<ProjectSource> replaced);
     void sourceAdded (juce::File original, SourceCopyResult copy, SourceLoadResult load, bool cancelled, std::optional<ProjectSource> replaced);
