@@ -12,6 +12,7 @@ target_sources(DiffuScore PRIVATE
     Main.cpp
     MainWindow.cpp
     MainComponent.cpp
+    MainComponentCommands.cpp
     OverviewView.cpp
     PreferencesComponent.cpp
     RecentProjectsView.cpp

@@ -108,6 +108,22 @@ public:
     void filesDropped (const juce::StringArray& files, int x, int y) override;
 
 private:
+    /** Everything there is to know about one command, except its place in the menus, which MainWindow decides. */
+    struct Command
+    {
+        juce::CommandID id;
+        juce::String name, description, category;
+        juce::Array<juce::KeyPress> shortcuts = {}; // the defaults, if any
+        std::function<void()> perform;
+        std::function<bool()> isActive = [] { return true; };
+        std::function<bool()> isTicked = [] { return false; }; // for toggles and choices
+    };
+
+    /** Builds the command table, from which the ApplicationCommandTarget methods are derived. */
+    std::vector<Command> describeCommands();
+    /** The command with this ID; nullptr if this component does not handle it. */
+    const Command* findCommand (juce::CommandID commandID) const;
+
     // AudioIODeviceCallback: render() on the audio thread; never allocates, locks or touches the disk.
     void audioDeviceIOCallbackWithContext (const float* const* inputChannelData,
                                            int numInputChannels,
@@ -193,6 +209,7 @@ private:
     void startTask (const juce::String& title, TaskWindow::Task task, TaskWindow::FinishedCallback onFinished);
 
     juce::ApplicationCommandManager& commands;
+    const std::vector<Command> commandTable = describeCommands();
     juce::ApplicationProperties settings;
     Preferences preferences; // as read from settings, then as changed in the Preferences window
     RecentProjects recentProjects;
