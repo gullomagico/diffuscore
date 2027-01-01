@@ -7,13 +7,13 @@ add_library(diffuscore_core STATIC
     Layout.cpp
     LayoutText.cpp
     LayoutXml.cpp
+    OpenProject.cpp
     Overview.cpp
     Preferences.cpp
     Project.cpp
     ProjectFolder.cpp
     RecentProjects.cpp
     ScoreContent.cpp
-    ScoreHistory.cpp
     SourceLoading.cpp
     Spectrogram.cpp
     TimeRuler.cpp

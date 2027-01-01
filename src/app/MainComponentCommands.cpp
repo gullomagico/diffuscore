@@ -41,8 +41,8 @@ std::vector<MainComponent::Command> MainComponent::describeCommands()
             chooseSourceFile (*present);
     };
 
-    const auto stepThroughHistory = [this] (bool (ScoreHistory::*step) (Score&)) {
-        if (auto* score = getScore(); score != nullptr && ! isBusy() && (scoreHistory.*step) (*score))
+    const auto stepThroughHistory = [this] (bool (OpenProject::*step)()) {
+        if (project.has_value() && ! isBusy() && ((*project).*step)())
         {
             applyScoreContent();
             projectChanged();
@@ -250,8 +250,8 @@ std::vector<MainComponent::Command> MainComponent::describeCommands()
             .description = "Undoes the last Score edit",
             .category = "Edit",
             .shortcuts = { key ('z', commandKey) },
-            .perform = [stepThroughHistory] { stepThroughHistory (&ScoreHistory::undo); },
-            .isActive = [this] { return getScore() != nullptr && ! isBusy() && scoreHistory.canUndo(); },
+            .perform = [stepThroughHistory] { stepThroughHistory (&OpenProject::undo); },
+            .isActive = [this] { return project.has_value() && ! isBusy() && project->canUndo(); },
         },
         {
             .id = redoScoreEdit,
@@ -259,8 +259,8 @@ std::vector<MainComponent::Command> MainComponent::describeCommands()
             .description = "Redoes the last undone Score edit",
             .category = "Edit",
             .shortcuts = { key ('z', commandKey | shiftKey) },
-            .perform = [stepThroughHistory] { stepThroughHistory (&ScoreHistory::redo); },
-            .isActive = [this] { return getScore() != nullptr && ! isBusy() && scoreHistory.canRedo(); },
+            .perform = [stepThroughHistory] { stepThroughHistory (&OpenProject::redo); },
+            .isActive = [this] { return project.has_value() && ! isBusy() && project->canRedo(); },
         },
 
         {

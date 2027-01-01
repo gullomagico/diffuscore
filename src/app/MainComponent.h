@@ -6,10 +6,10 @@
 #include "TaskWindow.h"
 #include "TimeRulerView.h"
 
+#include <OpenProject.h>
 #include <Preferences.h>
 #include <ProjectFolder.h>
 #include <RecentProjects.h>
-#include <ScoreHistory.h>
 #include <SourceLoading.h>
 #include <Transport.h>
 
@@ -169,14 +169,13 @@ private:
     void showPlaybackRefusal();
 
     /** The open Score: for now, the Project's only one. nullptr without a Project, or in an empty Project. */
-    Score* getScore() noexcept;
     const Score* getScore() const noexcept;
-    bool hasUnsavedChanges() const { return project.has_value() && *project != savedProject; }
+    bool hasUnsavedChanges() const { return project.has_value() && project->hasUnsavedChanges(); }
     /** Whether a task (copying, decoding) or a question is under way: no other Project action starts meanwhile. */
     bool isBusy() const noexcept { return taskWindow != nullptr || isAskingToSave; }
 
-    /** Puts this Project in place of the open one (none to close it), as saved, without its Source loaded yet. */
-    void setProject (std::optional<Project> replacement);
+    /** Puts this Project in place of the open one (none to close it), without its Source loaded yet. */
+    void setProject (std::optional<OpenProject> replacement);
     /** Puts this Source in place of the loaded one (nullptr to unload it), at its start, on the whole of it. */
     void setSource (std::unique_ptr<Source> newSource);
     /** Updates everything that shows the Project: the title, the commands and the views. */
@@ -216,9 +215,7 @@ private:
     Preferences preferences; // as read from settings, then as changed in the Preferences window
     RecentProjects recentProjects;
     juce::AudioDeviceManager deviceManager;
-    std::optional<Project> project;
-    Project savedProject;              // the open Project as its project file holds it
-    ScoreHistory scoreHistory;
+    std::optional<OpenProject> project;
     std::unique_ptr<Source> source;    // the open Score's, once loaded
     Transport transport;                         // plays source; the audio callback is removed whenever source changes
     std::atomic<double> sourceSampleRate { 0.0 }; // for audioDeviceAboutToStart(), whichever thread calls it

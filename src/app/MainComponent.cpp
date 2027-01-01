@@ -292,9 +292,7 @@ void MainComponent::setScoreLayout (const Layout& layout)
 
 void MainComponent::setScoreContent (const ScoreContent& content)
 {
-    auto* score = getScore();
-
-    if (score == nullptr || ! scoreHistory.apply (*score, content))
+    if (! project.has_value() || ! project->editScore (content))
         return;
 
     applyScoreContent();
@@ -472,7 +470,7 @@ void MainComponent::paint (juce::Graphics& g)
 
         // An empty Project invites the performer to add its Source.
         const EmptyViewLayout layout (getLocalBounds());
-        const auto headline = "\"" + project->getName() + "\" has no Source yet";
+        const auto headline = "\"" + project->getProject().getName() + "\" has no Source yet";
         const auto hint = "Add the audio file of the piece: DiffuScore copies it into the Project";
         const auto formats = describeSupportedFormats();
 
@@ -602,23 +600,18 @@ juce::String MainComponent::getTitle() const
     if (! project.has_value())
         return app;
 
-    return project->getName() + (hasUnsavedChanges() ? " *" : "") + juce::String::fromUTF8 (" \xe2\x80\x94 ") + app; // an em dash
-}
-
-Score* MainComponent::getScore() noexcept
-{
-    return project.has_value() && ! project->scores.empty() ? &project->scores.front() : nullptr;
+    return project->getProject().getName() + (hasUnsavedChanges() ? " *" : "") + juce::String::fromUTF8 (" \xe2\x80\x94 ") + app; // an em dash
 }
 
 const Score* MainComponent::getScore() const noexcept
 {
-    return project.has_value() && ! project->scores.empty() ? &project->scores.front() : nullptr;
+    return project.has_value() ? project->getScore() : nullptr;
 }
 
 const ProjectSource* MainComponent::getScoreSource() const
 {
     const auto* score = getScore();
-    return score != nullptr ? project->findSource (score->sourceFileName) : nullptr;
+    return score != nullptr ? project->getProject().findSource (score->sourceFileName) : nullptr;
 }
 
 void MainComponent::projectChanged()
@@ -630,12 +623,10 @@ void MainComponent::projectChanged()
     updateEmptyView();
 }
 
-void MainComponent::setProject (std::optional<Project> replacement)
+void MainComponent::setProject (std::optional<OpenProject> replacement)
 {
     setSource (nullptr);
     project = std::move (replacement);
-    scoreHistory = {};
-    savedProject = project.value_or (Project {});
     applyScoreContent();
     projectChanged();
 }
@@ -703,7 +694,7 @@ void MainComponent::askToSaveChanges (std::function<void()> thenContinue)
 
     const auto options = juce::MessageBoxOptions()
                              .withIconType (juce::MessageBoxIconType::QuestionIcon)
-                             .withTitle ("Save the changes to \"" + project->getName() + "\"?")
+                             .withTitle ("Save the changes to \"" + project->getProject().getName() + "\"?")
                              .withMessage ("Your changes to the Score will be lost if you don't save them.")
                              .withButton (juce::MessageBoxButtonOptions ("Save", 1).withPreferredAction())
                              .withButton (juce::MessageBoxButtonOptions ("Don't Save", 2))
@@ -731,13 +722,12 @@ bool MainComponent::saveProjectFile()
     if (! project.has_value())
         return false;
 
-    if (const auto written = writeProject (*project); written.failed())
+    if (const auto written = project->save(); written.failed())
     {
-        showWarning ("Can't save \"" + project->getName() + "\"", written.getErrorMessage());
+        showWarning ("Can't save \"" + project->getProject().getName() + "\"", written.getErrorMessage());
         return false;
     }
 
-    savedProject = *project;
     projectChanged();
     return true;
 }
@@ -774,7 +764,7 @@ void MainComponent::chooseNewProject()
         chooseFile ("New Project: its name and place", getDefaultProjectPlace(), "*",
                     juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles,
                     [this] (const juce::File& chosen) {
-                        auto created = createProject (projectFolderFromChoice (chosen));
+                        auto created = OpenProject::create (projectFolderFromChoice (chosen));
 
                         if (! created.project.has_value())
                         {
@@ -783,7 +773,7 @@ void MainComponent::chooseNewProject()
                         }
 
                         setProject (std::move (created.project));
-                        recordRecentProject (project->getFolder());
+                        recordRecentProject (project->getProject().getFolder());
                         chooseSourceFile (std::nullopt);
                     });
     });
@@ -801,7 +791,7 @@ void MainComponent::chooseProjectToOpen()
 
 void MainComponent::openProjectAt (const juce::File& folderOrProjectFile)
 {
-    auto result = readProject (folderOrProjectFile);
+    auto result = OpenProject::open (folderOrProjectFile);
 
     if (! result.project.has_value())
     {
@@ -810,7 +800,7 @@ void MainComponent::openProjectAt (const juce::File& folderOrProjectFile)
     }
 
     setProject (std::move (result.project));
-    recordRecentProject (project->getFolder());
+    recordRecentProject (project->getProject().getFolder());
     startLoadingScoreSource(); // an empty Project shows its invitation to add a Source instead
 }
 
@@ -820,12 +810,12 @@ void MainComponent::chooseSourceFile (std::optional<ProjectSource> replaced)
                                             : juce::String ("Add the audio file of the piece");
 
     chooseFile (title, {}, supportedFileWildcard(), juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
-                [this, replaced, projectFile = project->file] (const juce::File& chosen) {
+                [this, replaced, projectFile = project->getProject().file] (const juce::File& chosen) {
                     // Only for the same Source of the same Project: another may have been opened meanwhile.
                     const auto* current = getScoreSource();
                     const auto isSameSource = replaced.has_value() ? current != nullptr && *current == *replaced : current == nullptr;
 
-                    if (project.has_value() && project->file == projectFile && isSameSource)
+                    if (project.has_value() && project->getProject().file == projectFile && isSameSource)
                         startAddingSource (chosen, replaced);
                 });
 }
@@ -855,7 +845,7 @@ void MainComponent::startAddingSource (const juce::File& original, std::optional
     auto outcome = std::make_shared<Outcome>();
 
     // The copy first, then the copy decoded, so the Source is what the Project holds (ADR-0011).
-    auto copyAndLoad = [outcome, original, projectToCopyInto = *project] (const TaskWindow::ProgressCallback& onProgress) {
+    auto copyAndLoad = [outcome, original, projectToCopyInto = project->getProject()] (const TaskWindow::ProgressCallback& onProgress) {
         outcome->copy = copySourceIntoProject (original, projectToCopyInto, [&] (double progress) { return onProgress (0.5 * progress); });
 
         if (outcome->copy.copy != juce::File())
@@ -892,18 +882,13 @@ void MainComponent::sourceAdded (juce::File original, SourceCopyResult copy, Sou
 
     const ProjectSource added { copy.copy.getFileName(), { load.source->getNumChannels(), load.source->getLengthInFrames(), load.source->sampleRate } };
 
-    const auto addTo = [&] (const Project& to) {
-        return replaced.has_value() ? withSourceReplaced (to, replaced->fileName, added) : withSourceAdded (to, added, preferences.defaultLayout);
-    };
-
     // The project file lists the Source at once, so it never misses one its Score needs (ADR-0011); a Source
     // just replaced keeps its copy, no longer listed (ADR-0014). A change to the Score not yet saved stays unsaved.
-    *project = addTo (*project);
+    const auto written = replaced.has_value() ? project->replaceSource (replaced->fileName, added)
+                                              : project->addSource (added, preferences.defaultLayout);
 
-    if (const auto saved = addTo (savedProject); writeProject (saved).wasOk())
-        savedProject = saved;
-    else
-        showWarning ("Can't save \"" + project->getName() + "\"", "The project file could not be written. Save the Project to keep \"" + added.fileName + "\" in it.");
+    if (written.failed())
+        showWarning ("Can't save \"" + project->getProject().getName() + "\"", "The project file could not be written. Save the Project to keep \"" + added.fileName + "\" in it.");
 
     applyScoreContent();
     setSource (std::move (load.source));
@@ -913,7 +898,7 @@ void MainComponent::sourceAdded (juce::File original, SourceCopyResult copy, Sou
     {
         juce::StringArray warnings;
 
-        for (const auto& warning : { describeSourceMismatch (replaced->format, added.format), describeSignsBeyondSource (*project, added.fileName) })
+        for (const auto& warning : { describeSourceMismatch (replaced->format, added.format), describeSignsBeyondSource (project->getProject(), added.fileName) })
             if (warning.has_value())
                 warnings.add (*warning);
 
@@ -931,7 +916,7 @@ void MainComponent::startLoadingScoreSource()
     if (projectSource == nullptr)
         return;
 
-    const auto file = project->getSourceFile (*projectSource);
+    const auto file = project->getProject().getSourceFile (*projectSource);
 
     if (! file.existsAsFile())
     {
@@ -974,7 +959,7 @@ void MainComponent::offerToLocateSource()
     const auto options = juce::MessageBoxOptions()
                              .withIconType (juce::MessageBoxIconType::WarningIcon)
                              .withTitle ("\"" + missing->fileName + "\" is missing")
-                             .withMessage ("The Source \"" + missing->fileName + "\" is no longer in the Sources folder of \"" + project->getName()
+                             .withMessage ("The Source \"" + missing->fileName + "\" is no longer in the Sources folder of \"" + project->getProject().getName()
                                            + "\". The Score opens without it.\n\nLocate a replacement? It will be copied into the Project.")
                              .withButton (juce::MessageBoxButtonOptions ("Locate...", 1).withPreferredAction())
                              .withButton (juce::MessageBoxButtonOptions ("Not Now", 0).withRole (juce::MessageBoxButtonRole::cancel))
@@ -995,7 +980,7 @@ void MainComponent::chooseSaveProjectAs()
     if (! project.has_value() || isBusy())
         return;
 
-    chooseFile ("Save Project As: the copy's name and place", project->getFolder().getParentDirectory(), "*",
+    chooseFile ("Save Project As: the copy's name and place", project->getProject().getFolder().getParentDirectory(), "*",
                 juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles,
                 [this] (const juce::File& chosen) { startSavingProjectAs (projectFolderFromChoice (chosen)); });
 }
@@ -1007,7 +992,7 @@ void MainComponent::startSavingProjectAs (const juce::File& newFolder)
 
     auto outcome = std::make_shared<ProjectResult>();
 
-    auto copyProject = [outcome, newFolder, toCopy = *project] (const TaskWindow::ProgressCallback& onProgress) {
+    auto copyProject = [outcome, newFolder, toCopy = project->getProject()] (const TaskWindow::ProgressCallback& onProgress) {
         *outcome = diffuscore::saveProjectAs (toCopy, newFolder, onProgress);
     };
     auto onFinished = [this, outcome] (bool) { savedProjectAs (std::move (*outcome)); };
@@ -1023,8 +1008,8 @@ void MainComponent::savedProjectAs (ProjectResult result)
     if (result.project.has_value())
     {
         // Carries on in the copy: the same Score, and the same Source, now the copy's.
-        project = savedProject = *result.project;
-        recordRecentProject (project->getFolder());
+        project->continueInCopy (*result.project);
+        recordRecentProject (project->getProject().getFolder());
         projectChanged();
     }
     else if (! result.cancelled)

@@ -4,6 +4,7 @@ add_executable(diffuscore_tests
     FollowTests.cpp
     LanesTests.cpp
     LayoutTests.cpp
+    OpenProjectTests.cpp
     OverviewTests.cpp
     PreferencesTests.cpp
     ProjectFolderTests.cpp
