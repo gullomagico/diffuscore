@@ -181,11 +181,12 @@ private:
     void setSource (std::unique_ptr<Source> newSource);
     /** Updates everything that shows the Project: the title, the commands and the views. */
     void projectChanged();
-    /** Shows the open Score's Layout, or the default Layout without one. */
+    /** Shows the open Score's Layout and Signs, or the default Layout without one. */
     void applyScoreContent();
-    /** Changes the open Score's Layout, leaving the Project with unsaved changes. */
+    /** Changes the open Score's Layout, keeping its Signs; the Lanes must stay as they are, as the Signs refer to them. */
     void setScoreLayout (const Layout& layout);
-    void setScoreContent (const Layout& layout, const std::vector<Sign>& signs);
+    /** Changes the open Score's Layout and Signs as one edit in its history, leaving the Project with unsaved changes. */
+    void setScoreContent (const ScoreContent& content);
     void useLayoutAsDefaultForNewScores();
 
     /** Asks for a file with this title and starting place, then calls onChosen with it, unless cancelled. */

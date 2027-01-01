@@ -137,11 +137,7 @@ MainComponent::MainComponent (juce::ApplicationCommandManager& commandManager)
         overview.setVisibleRange (lanesView.getVisibleRange());
     };
     lanesView.onSeek = [this] (double seconds) { seekToTime (seconds); };
-    lanesView.onLayoutChanged = [this] (const Layout& layout, const std::vector<Sign>& signs) { setScoreContent (layout, signs); };
-    lanesView.onSignsChanged = [this] (const std::vector<Sign>& signs) {
-        if (const auto* score = getScore())
-            setScoreContent (score->layout, signs);
-    };
+    lanesView.onContentChanged = [this] (const ScoreContent& content) { setScoreContent (content); };
     lanesView.setLayoutEditable (isLayoutEditable());
     lanesView.onCanZoomChanged = [this] { commands.commandStatusChanged(); };
     lanesView.onFollowingChanged = [this] { commands.commandStatusChanged(); }; // updates the Follow button and menu tick
@@ -281,12 +277,9 @@ void MainComponent::setLayoutEditing (bool shouldEdit)
 void MainComponent::applyScoreContent()
 {
     const auto* score = getScore();
-    const auto& layout = score != nullptr ? score->layout : preferences.defaultLayout;
-    lanesView.setLayout (layout);
-    if (score != nullptr)
-        lanesView.setSigns (score->signs);
-    else
-        lanesView.setSigns ({});
+    const auto content = score != nullptr ? score->content : ScoreContent { preferences.defaultLayout };
+    const auto& layout = content.layout;
+    lanesView.setContent (content);
     overview.setAmplitudeScale (layout.getAmplitudeScale(), layout.getDecibelFloor());
     overview.setFrequencyScale (layout.getFrequencyScale());
 }
@@ -294,14 +287,14 @@ void MainComponent::applyScoreContent()
 void MainComponent::setScoreLayout (const Layout& layout)
 {
     if (const auto* score = getScore())
-        setScoreContent (layout, score->signs);
+        setScoreContent ({ layout, score->content.signs });
 }
 
-void MainComponent::setScoreContent (const Layout& layout, const std::vector<Sign>& signs)
+void MainComponent::setScoreContent (const ScoreContent& content)
 {
     auto* score = getScore();
 
-    if (score == nullptr || ! scoreHistory.apply (*score, layout, signs))
+    if (score == nullptr || ! scoreHistory.apply (*score, content))
         return;
 
     applyScoreContent();
@@ -312,7 +305,7 @@ void MainComponent::useLayoutAsDefaultForNewScores()
 {
     if (const auto* score = getScore())
     {
-        preferences.defaultLayout = score->layout;
+        preferences.defaultLayout = score->content.layout;
         savePreferences();
 
         if (preferencesWindow != nullptr)

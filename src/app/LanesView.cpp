@@ -95,6 +95,13 @@ LanesView::~LanesView()
     analyses.removeListener (*this);
 }
 
+void LanesView::setContent (const ScoreContent& content)
+{
+    // The Layout first, as the Signs refer to its Lanes.
+    setLayout (content.layout);
+    setSigns (content.signs);
+}
+
 void LanesView::setLayout (const Layout& newLayout)
 {
     dividerDrag.reset();
@@ -106,23 +113,23 @@ void LanesView::setLayout (const Layout& newLayout)
 
 void LanesView::applyLayout (const Layout& newLayout)
 {
-    if (newLayout == layout && ! laneList.empty())
+    if (newLayout == scoreContent.layout && ! laneList.empty())
         return;
 
     finishSignDrag (false);
     closeSignEditor();
-    layout = newLayout;
+    scoreContent.layout = newLayout;
     ++sheetRevision;
 
-    if (laneList.size() == layout.getLanes().size())
+    if (laneList.size() == scoreContent.layout.getLanes().size())
     {
         // The Lanes stay, keeping what their Layers drew: only their Layers, places or heights changed, as while
         // dragging a divider or a grip.
         for (size_t i = 0; i < laneList.size(); ++i)
         {
-            laneList[i]->setLayout (layout.getLanes()[i]);
-            laneList[i]->setAmplitudeScale (layout.getAmplitudeScale(), layout.getDecibelFloor());
-            laneList[i]->setFrequencyScale (layout.getFrequencyScale());
+            laneList[i]->setLayout (scoreContent.layout.getLanes()[i]);
+            laneList[i]->setAmplitudeScale (scoreContent.layout.getAmplitudeScale(), scoreContent.layout.getDecibelFloor());
+            laneList[i]->setFrequencyScale (scoreContent.layout.getFrequencyScale());
         }
 
         resized();
@@ -131,11 +138,11 @@ void LanesView::applyLayout (const Layout& newLayout)
 
     laneList.clear();
 
-    for (const auto& laneLayout : layout.getLanes())
+    for (const auto& laneLayout : scoreContent.layout.getLanes())
     {
         auto& lane = *laneList.emplace_back (std::make_unique<Lane> (analyses, laneLayout));
-        lane.setAmplitudeScale (layout.getAmplitudeScale(), layout.getDecibelFloor());
-        lane.setFrequencyScale (layout.getFrequencyScale());
+        lane.setAmplitudeScale (scoreContent.layout.getAmplitudeScale(), scoreContent.layout.getDecibelFloor());
+        lane.setFrequencyScale (scoreContent.layout.getFrequencyScale());
         lane.setVisibleRange (lanes.getVisibleRange());
         lane.setControlsVisible (layoutEditable);
 
@@ -174,7 +181,7 @@ std::optional<size_t> LanesView::indexOf (const Lane& lane) const
 void LanesView::startGripDrag (size_t laneIndex, LayerKind kind, Lane::Grip grip)
 {
     endDrag(); // one drag at a time
-    gripDrag = GripDrag { laneIndex, kind, grip, layout };
+    gripDrag = GripDrag { laneIndex, kind, grip, scoreContent.layout };
 }
 
 void LanesView::dragGrip (int distance)
@@ -210,13 +217,13 @@ void LanesView::endDrag()
     if (! dividerDrag.has_value() && ! gripDrag.has_value())
         return;
 
-    const auto changed = layout != (dividerDrag.has_value() ? dividerDrag->layoutAtStart : gripDrag->layoutAtStart);
+    const auto changed = scoreContent.layout != (dividerDrag.has_value() ? dividerDrag->layoutAtStart : gripDrag->layoutAtStart);
     dividerDrag.reset();
     gripDrag.reset();
 
     // Once per drag, not on every mouse move.
     if (changed)
-        notifyLayoutChanged();
+        notifyContentChanged();
 }
 
 void LanesView::setSource (const Source* source)
@@ -374,7 +381,7 @@ std::optional<size_t> LanesView::dividerAt (float y) const
 
 void LanesView::showLaneMenu (size_t laneIndex, juce::Component& menuButton)
 {
-    const auto& lane = layout.getLanes()[laneIndex];
+    const auto& lane = scoreContent.layout.getLanes()[laneIndex];
     const auto isOffered = [this] (LayerKind kind) { return sourceIsStereo || ! getSingleChannel (kind, 2).has_value(); };
 
     // What each item does to the Layout, by item ID - 1 (0 is no choice).
@@ -393,9 +400,9 @@ void LanesView::showLaneMenu (size_t laneIndex, juce::Component& menuButton)
     };
 
     const auto addLaneItems = [&] (const juce::String& name, std::optional<LayerKind> kind) {
-        addAbove.addItem (addAction ([this, laneIndex, kind] { applyLaneEdit (layout.withLaneAdded (laneIndex, LanePosition::above, kind), LaneEdit::insert, laneIndex); }),
+        addAbove.addItem (addAction ([this, laneIndex, kind] { applyLaneEdit (scoreContent.withLaneAdded (laneIndex, LanePosition::above, kind)); }),
                           name);
-        addBelow.addItem (addAction ([this, laneIndex, kind] { applyLaneEdit (layout.withLaneAdded (laneIndex, LanePosition::below, kind), LaneEdit::insert, laneIndex + 1); }),
+        addBelow.addItem (addAction ([this, laneIndex, kind] { applyLaneEdit (scoreContent.withLaneAdded (laneIndex, LanePosition::below, kind)); }),
                           name);
     };
 
@@ -407,7 +414,7 @@ void LanesView::showLaneMenu (size_t laneIndex, juce::Component& menuButton)
         if (isOffered (kind))
             addLaneItems (describeLayer (kind), kind);
 
-    const auto numLanes = layout.getLanes().size();
+    const auto numLanes = scoreContent.layout.getLanes().size();
     juce::PopupMenu menu;
     menu.addSectionHeader ("Layers");
 
@@ -420,7 +427,7 @@ void LanesView::showLaneMenu (size_t laneIndex, juce::Component& menuButton)
             continue;
 
         // The Layout's last Layer stays: a Layout is never empty, though a Lane may be.
-        const auto enabled = ! ticked || layout.withLayerRemoved (laneIndex, kind) != layout;
+        const auto enabled = ! ticked || scoreContent.layout.withLayerRemoved (laneIndex, kind) != scoreContent.layout;
         menu.addItem (addChoice ([=] (const Layout& l) { return ticked ? l.withLayerRemoved (laneIndex, kind) : l.withLayerAdded (laneIndex, kind); }),
                       describeLayer (kind), enabled, ticked);
     }
@@ -437,13 +444,13 @@ void LanesView::showLaneMenu (size_t laneIndex, juce::Component& menuButton)
     menu.addSubMenu ("Add Lane above", addAbove);
     menu.addSubMenu ("Add Lane below", addBelow);
     menu.addSeparator();
-    menu.addItem (addAction ([this, laneIndex] { applyLaneEdit (layout.withLaneMovedUp (laneIndex), LaneEdit::swap, laneIndex, laneIndex - 1); }),
+    menu.addItem (addAction ([this, laneIndex] { applyLaneEdit (scoreContent.withLaneMovedUp (laneIndex)); }),
                   "Move up", laneIndex > 0);
-    menu.addItem (addAction ([this, laneIndex] { applyLaneEdit (layout.withLaneMovedDown (laneIndex), LaneEdit::swap, laneIndex, laneIndex + 1); }),
+    menu.addItem (addAction ([this, laneIndex] { applyLaneEdit (scoreContent.withLaneMovedDown (laneIndex)); }),
                   "Move down", laneIndex + 1 < numLanes);
     menu.addSeparator();
     menu.addItem (addAction ([this, laneIndex] { removeLane (laneIndex); }), "Remove Lane",
-                  layout.withLaneRemoved (laneIndex) != layout); // never the only Lane, or the only one with Layers
+                  scoreContent.layout.withLaneRemoved (laneIndex) != scoreContent.layout); // never the only Lane, or the only one with Layers
 
     showLayoutMenu (menu, menuButton, std::move (choices), [this, laneIndex, laneActions = std::move (laneActions)] (int itemId) {
         if (itemId >= firstShowGripsItem)
@@ -455,10 +462,10 @@ void LanesView::showLaneMenu (size_t laneIndex, juce::Component& menuButton)
 
 void LanesView::removeLane (size_t laneIndex)
 {
-    const auto count = std::count_if (signs.begin(), signs.end(), [laneIndex] (const auto& sign) { return sign.laneIndex == laneIndex; });
+    const auto count = scoreContent.countSignsInLane (laneIndex);
     if (count == 0)
     {
-        applyLaneEdit (layout.withLaneRemoved (laneIndex), LaneEdit::remove, laneIndex);
+        applyLaneEdit (scoreContent.withLaneRemoved (laneIndex));
         return;
     }
 
@@ -471,49 +478,23 @@ void LanesView::removeLane (size_t laneIndex)
                              .withAssociatedComponent (this);
     juce::AlertWindow::showAsync (options, [safeThis = juce::Component::SafePointer (this), laneIndex, revision = sheetRevision] (int result) {
         if (result == 1 && safeThis != nullptr && safeThis->layoutEditable && safeThis->sheetRevision == revision)
-            safeThis->applyLaneEdit (safeThis->layout.withLaneRemoved (laneIndex), LaneEdit::remove, laneIndex);
+            safeThis->applyLaneEdit (safeThis->scoreContent.withLaneRemoved (laneIndex));
     });
 }
 
-void LanesView::applyLaneEdit (const Layout& newLayout, LaneEdit edit, size_t index, size_t other)
+void LanesView::applyLaneEdit (const ScoreContent& edited)
 {
     finishSignDrag (false);
     closeSignEditor();
-    ++sheetRevision; // identical Lanes can swap places while their Signs still move
+    ++sheetRevision; // even when nothing looks different: identical Lanes can swap places
     selectSign (std::nullopt);
-
-    if (edit == LaneEdit::remove)
-        std::erase_if (signs, [index] (const auto& sign) { return sign.laneIndex == index; });
-
-    for (auto& sign : signs)
-    {
-        switch (edit)
-        {
-            case LaneEdit::insert:
-                if (sign.laneIndex >= index)
-                    ++sign.laneIndex;
-                break;
-            case LaneEdit::swap:
-                if (sign.laneIndex == index)
-                    sign.laneIndex = other;
-                else if (sign.laneIndex == other)
-                    sign.laneIndex = index;
-                break;
-            case LaneEdit::remove:
-                if (sign.laneIndex > index)
-                    --sign.laneIndex;
-                break;
-        }
-    }
-
-    setLayout (newLayout);
-    repaint();
-    notifyLayoutChanged();
+    setContent (edited);
+    notifyContentChanged();
 }
 
 void LanesView::showLayerMenu (size_t laneIndex, LayerKind kind, juce::Component& menuButton)
 {
-    const auto& layers = layout.getLanes()[laneIndex].layers;
+    const auto& layers = scoreContent.layout.getLanes()[laneIndex].layers;
     const auto isTop = layers.back().kind == kind;
     const auto isBottom = layers.front().kind == kind;
 
@@ -530,7 +511,7 @@ void LanesView::showLayerMenu (size_t laneIndex, LayerKind kind, juce::Component
         menu.addItem (firstColourItem + (int) i, colourNames[i] + "...");
 
     menu.addSeparator();
-    menu.addItem (3, "Remove", layout.withLayerRemoved (laneIndex, kind) != layout); // never the Layout's last Layer
+    menu.addItem (3, "Remove", scoreContent.layout.withLayerRemoved (laneIndex, kind) != scoreContent.layout); // never the Layout's last Layer
 
     showLayoutMenu (menu, menuButton,
                     { [=] (const Layout& l) { return l.withLayerBroughtForward (laneIndex, kind); },
@@ -549,10 +530,10 @@ void LanesView::showLayerMenu (size_t laneIndex, LayerKind kind, juce::Component
 
 const LayerLayout* LanesView::findLayer (size_t laneIndex, LayerKind kind) const
 {
-    if (laneIndex >= layout.getLanes().size())
+    if (laneIndex >= scoreContent.layout.getLanes().size())
         return nullptr;
 
-    const auto& layers = layout.getLanes()[laneIndex].layers;
+    const auto& layers = scoreContent.layout.getLanes()[laneIndex].layers;
     const auto found = std::find_if (layers.begin(), layers.end(), [kind] (const auto& layer) { return layer.kind == kind; });
     return found != layers.end() ? &*found : nullptr;
 }
@@ -594,7 +575,7 @@ void LanesView::showLayerEditor (std::unique_ptr<juce::Component> control, juce:
     endDrag(); // one change at a time
     endLayerEdit();
     closeLayerEditor();
-    layerEdit = LayerEdit { layout, ++lastLayerEditId };
+    layerEdit = LayerEdit { scoreContent.layout, ++lastLayerEditId };
 
     // A callout is deleted some time after it is dismissed, maybe once the next edit has started.
     auto content = std::make_unique<LayerEditorContent> (std::move (control), [safeThis = juce::Component::SafePointer (this), id = lastLayerEditId] {
@@ -608,7 +589,7 @@ void LanesView::editLayer (const std::function<Layout (const Layout&)>& change)
 {
     // Only while the callout's edit is under way: a new Layout set since (Reset Layout, say) ended it.
     if (layerEdit.has_value())
-        applyLayout (change (layout));
+        applyLayout (change (scoreContent.layout));
 }
 
 void LanesView::endLayerEdit (std::optional<int> id)
@@ -616,12 +597,12 @@ void LanesView::endLayerEdit (std::optional<int> id)
     if (! layerEdit.has_value() || (id.has_value() && *id != layerEdit->id))
         return;
 
-    const auto changed = layout != layerEdit->layoutAtStart;
+    const auto changed = scoreContent.layout != layerEdit->layoutAtStart;
     layerEdit.reset();
 
     // Once, as the callout closes, not on every step of the slider or the colour.
     if (changed)
-        notifyLayoutChanged();
+        notifyContentChanged();
 }
 
 void LanesView::closeLayerEditor()
@@ -637,13 +618,13 @@ void LanesView::showLayoutMenu (juce::PopupMenu menu, juce::Component& button, s
 {
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&button),
                         [safeThis = juce::Component::SafePointer (this), choices = std::move (choices), onOtherItem = std::move (onOtherItem),
-                         layoutAtOpen = layout, revision = sheetRevision] (int result) {
+                         layoutAtOpen = scoreContent.layout, revision = sheetRevision] (int result) {
                             if (result <= 0 || safeThis == nullptr || safeThis->sheetRevision != revision)
                                 return;
 
                             if ((size_t) result <= choices.size())
                                 safeThis->applyMenuChoice (layoutAtOpen, choices[(size_t) result - 1](layoutAtOpen));
-                            else if (onOtherItem != nullptr && safeThis->layout == layoutAtOpen && safeThis->layoutEditable)
+                            else if (onOtherItem != nullptr && safeThis->scoreContent.layout == layoutAtOpen && safeThis->layoutEditable)
                                 onOtherItem (result);
                         });
 }
@@ -652,17 +633,17 @@ void LanesView::applyMenuChoice (const Layout& layoutAtOpen, const Layout& newLa
 {
     // The Layout may have changed while the menu was open (Reset Layout, say), and the choice was made for the
     // Lanes the performer saw.
-    if (layout != layoutAtOpen || ! layoutEditable || newLayout == layoutAtOpen)
+    if (scoreContent.layout != layoutAtOpen || ! layoutEditable || newLayout == layoutAtOpen)
         return;
 
     setLayout (newLayout);
-    notifyLayoutChanged();
+    notifyContentChanged();
 }
 
-void LanesView::notifyLayoutChanged()
+void LanesView::notifyContentChanged()
 {
-    if (onLayoutChanged != nullptr)
-        onLayoutChanged (layout, signs);
+    if (onContentChanged != nullptr)
+        onContentChanged (scoreContent);
 }
 
 void LanesView::mouseMove (const juce::MouseEvent& event)
@@ -677,6 +658,10 @@ void LanesView::mouseMove (const juce::MouseEvent& event)
 
 void LanesView::mouseDown (const juce::MouseEvent& event)
 {
+    // A press on the Sheet dismisses a Layer's callout, which closes some time later: its edit ends now, so that it is
+    // never reported together with the one that starts here.
+    endLayerEdit();
+
     const auto hit = signAt (event.position);
     const auto index = hit ? std::optional (hit->index) : std::nullopt;
     if (event.mods.isPopupMenu())
@@ -694,7 +679,7 @@ void LanesView::mouseDown (const juce::MouseEvent& event)
     if (const auto divider = dividerAt (event.position.y))
     {
         endDrag(); // one drag at a time
-        dividerDrag = DividerDrag { *divider, layout, event.position.y };
+        dividerDrag = DividerDrag { *divider, scoreContent.layout, event.position.y };
         return; // never seeks
     }
 
@@ -786,7 +771,7 @@ void LanesView::resized()
 {
     // Stacked top to bottom with a divider between each two, sharing the rest of the height by their shares.
     auto area = getLocalBounds();
-    const auto heights = layout.getLaneHeights (getLanesHeight());
+    const auto heights = scoreContent.layout.getLaneHeights (getLanesHeight());
 
     for (size_t i = 0; i < laneList.size(); ++i)
     {

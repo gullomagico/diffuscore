@@ -2,15 +2,13 @@
 
 namespace diffuscore
 {
-bool ScoreHistory::apply (Score& score, const Layout& layout, const std::vector<Sign>& signs)
+bool ScoreHistory::apply (Score& score, const ScoreContent& content)
 {
-    if (score.layout == layout && score.signs == signs)
+    if (score.content == content)
         return false;
 
-    Content edited { layout, signs };
-    past.emplace_back (std::move (score.layout), std::move (score.signs));
-    score.layout = std::move (edited.layout);
-    score.signs = std::move (edited.signs);
+    past.push_back (std::move (score.content));
+    score.content = content;
     future.clear();
     return true;
 }
@@ -25,14 +23,13 @@ bool ScoreHistory::redo (Score& score)
     return restore (score, future, past);
 }
 
-bool ScoreHistory::restore (Score& score, std::vector<Content>& from, std::vector<Content>& to)
+bool ScoreHistory::restore (Score& score, std::vector<ScoreContent>& from, std::vector<ScoreContent>& to)
 {
     if (from.empty())
         return false;
 
-    to.emplace_back (std::move (score.layout), std::move (score.signs));
-    score.layout = std::move (from.back().layout);
-    score.signs = std::move (from.back().signs);
+    to.push_back (std::move (score.content));
+    score.content = std::move (from.back());
     from.pop_back();
     return true;
 }

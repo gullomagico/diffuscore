@@ -9,6 +9,7 @@ add_executable(diffuscore_tests
     ProjectFolderTests.cpp
     ProjectTests.cpp
     RecentProjectsTests.cpp
+    ScoreContentTests.cpp
     SourceLoadingTests.cpp
     SpectrogramTests.cpp
     TimeRulerTests.cpp

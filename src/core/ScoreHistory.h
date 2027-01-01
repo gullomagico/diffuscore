@@ -9,7 +9,7 @@ class ScoreHistory
 {
 public:
     /** Applies a completed edit. An unchanged Score leaves both stacks intact. */
-    bool apply (Score& score, const Layout& layout, const std::vector<Sign>& signs);
+    bool apply (Score& score, const ScoreContent& content);
 
     bool canUndo() const noexcept { return ! past.empty(); }
     bool canRedo() const noexcept { return ! future.empty(); }
@@ -17,15 +17,9 @@ public:
     bool redo (Score& score);
 
 private:
-    struct Content
-    {
-        Layout layout;
-        std::vector<Sign> signs;
-    };
+    static bool restore (Score& score, std::vector<ScoreContent>& from, std::vector<ScoreContent>& to);
 
-    static bool restore (Score& score, std::vector<Content>& from, std::vector<Content>& to);
-
-    std::vector<Content> past;
-    std::vector<Content> future;
+    std::vector<ScoreContent> past;
+    std::vector<ScoreContent> future;
 };
 } // namespace diffuscore

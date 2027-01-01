@@ -85,7 +85,7 @@ TEST_CASE ("Undo and redo interleaved Sign and Layout edits before saving and re
     auto project = withSourceAdded (createIn (test.folder.getChildFile ("Piece")),
                                     { "piece.wav", { 2, 1440000, 48000.0 } }, Layout::getDefault());
     auto& score = project.scores.front();
-    const auto initialLayout = score.layout;
+    const auto initialLayout = score.content.layout;
     const auto linearLayout = initialLayout.withFrequencyScale (FrequencyScale::linear);
     const auto reducedLayout = linearLayout.withLaneRemoved (1);
     REQUIRE (reducedLayout.getLanes().size() == 1);
@@ -93,14 +93,14 @@ TEST_CASE ("Undo and redo interleaved Sign and Layout edits before saving and re
     const Sign interval { 1, { 8.0, 12.0 }, 0.75, 0xffffffff, TextSign { "Fade" } };
     ScoreHistory history;
 
-    CHECK (history.apply (score, initialLayout, { point }));
-    CHECK (history.apply (score, linearLayout, score.signs));
-    CHECK (history.apply (score, linearLayout, { point, interval }));
-    CHECK (history.apply (score, reducedLayout, {}));
+    CHECK (history.apply (score, { initialLayout, { point } }));
+    CHECK (history.apply (score, { linearLayout, score.content.signs }));
+    CHECK (history.apply (score, { linearLayout, { point, interval } }));
+    CHECK (history.apply (score, score.content.withLaneRemoved (1)));
 
     const auto checkScore = [&] (const Layout& layout, const std::vector<Sign>& signs) {
-        CHECK (score.layout == layout);
-        CHECK (score.signs == signs);
+        CHECK (score.content.layout == layout);
+        CHECK (score.content.signs == signs);
     };
 
     checkScore (reducedLayout, {});
@@ -113,7 +113,7 @@ TEST_CASE ("Undo and redo interleaved Sign and Layout edits before saving and re
     REQUIRE (history.undo (score));
     checkScore (initialLayout, {});
     CHECK_FALSE (history.undo (score));
-    CHECK_FALSE (history.apply (score, initialLayout, {}));
+    CHECK_FALSE (history.apply (score, { initialLayout }));
 
     REQUIRE (history.redo (score));
     checkScore (initialLayout, { point });
@@ -131,7 +131,7 @@ TEST_CASE ("Undo and redo interleaved Sign and Layout edits before saving and re
     REQUIRE (reopened.project.has_value());
     CHECK (*reopened.project == project);
 
-    CHECK (history.apply (score, linearLayout, { interval, point }));
+    CHECK (history.apply (score, { linearLayout, { interval, point } }));
     CHECK_FALSE (history.redo (score));
 }
 
@@ -165,7 +165,7 @@ TEST_CASE ("Saving and reopening a Project preserves the exact times of point an
     REQUIRE (reopened.project.has_value());
     CHECK (*reopened.project == *opened.project);
 
-    const auto& signs = reopened.project->scores.at (0).signs;
+    const auto& signs = reopened.project->scores.at (0).content.signs;
     REQUIRE (signs.size() == 2);
     CHECK (signs[0].timing == SignTiming { 1.123456789012345 });
     CHECK (signs[1].timing == SignTiming { 2.123456789012345, 19.987654321098766 });
@@ -196,7 +196,7 @@ TEST_CASE ("Saving and reopening a Project preserves point and timed shapes alon
     REQUIRE (xml != nullptr);
     CHECK (xml->getIntAttribute ("formatVersion") == 4);
 
-    const auto& signs = reopened.project->scores.at (0).signs;
+    const auto& signs = reopened.project->scores.at (0).content.signs;
     const std::vector<Sign> expected {
         { 0, { 3.125 }, 0.75, 0xffff0000, ShapeSign { ShapeSign::Form::line, 2, 20, -25 } },
         { 0, { 4.0 }, 0.5, 0xffffffff, TextSign { "Fade" } },
@@ -328,7 +328,7 @@ TEST_CASE ("Save Project As copies the whole folder, Sources included, under the
     const auto saved = makeSavedProject (test.folder.getChildFile ("My Piece"), original);
 
     auto changed = saved;
-    changed.scores[0].layout = changed.scores[0].layout.withAmplitudeScale (AmplitudeScale::decibel);
+    changed.scores[0].content.layout = changed.scores[0].content.layout.withAmplitudeScale (AmplitudeScale::decibel);
 
     const auto copyFolder = test.folder.getChildFile ("elsewhere/My Copy");
     REQUIRE (copyFolder.getParentDirectory().createDirectory());
@@ -379,7 +379,7 @@ TEST_CASE ("A Source added to a Project brings a Score on it, named after it, wi
     REQUIRE (project.sources.size() == 1);
     CHECK (project.sources[0] == ProjectSource { "piece (2).wav", { 1, 10, 44100.0 } });
     REQUIRE (project.scores.size() == 1);
-    CHECK (project.scores[0] == Score { "piece (2)", "piece (2).wav", layout });
+    CHECK (project.scores[0] == Score { "piece (2)", "piece (2).wav", { layout } });
 }
 
 TEST_CASE ("A replacement for a missing Source takes its place under every Score built on it, which keeps its Layout", "[project]")
@@ -392,7 +392,7 @@ TEST_CASE ("A replacement for a missing Source takes its place under every Score
     CHECK (replaced.sources[0] == ProjectSource { "piece (2).flac", { 2, 12, 44100.0 } });
     REQUIRE (replaced.scores.size() == 1);
     CHECK (replaced.scores[0].sourceFileName == "piece (2).flac");
-    CHECK (replaced.scores[0].layout == layout);
+    CHECK (replaced.scores[0].content.layout == layout);
 }
 
 TEST_CASE ("A replacement Source that differs from the one recorded is described: its Channels, sample rate and length", "[project]")
@@ -431,7 +431,7 @@ TEST_CASE ("Signs keep their times through a shorter replacement, saved and reop
 
     const std::vector<Sign> signs { { 0, { 8.0 }, 0.5, 0xffffffff, TextSign { "Hidden" } },
                                     { 1, { 2.0, 6.5 }, 0.25, 0xffff0000, ShapeSign { ShapeSign::Form::arrow } } };
-    project.scores[0].signs = signs;
+    project.scores[0].content.signs = signs;
 
     const auto replaceSavedAndReopened = [&] (const juce::File& file, const SourceFormat& format) {
         const auto copy = copySourceIntoProject (file, project);
@@ -447,8 +447,8 @@ TEST_CASE ("Signs keep their times through a shorter replacement, saved and reop
         CHECK (readBytes (project.getSourceFile (project.sources[0])) == readBytes (file));
         REQUIRE (project.scores.size() == 1);
         CHECK (project.scores[0].sourceFileName == project.sources[0].fileName);
-        CHECK (project.scores[0].signs == signs);
-        CHECK (project.scores[0].layout == layout);
+        CHECK (project.scores[0].content.signs == signs);
+        CHECK (project.scores[0].content.layout == layout);
     };
 
     replaceSavedAndReopened (substitute, { 2, 220500, 44100.0 }); // 5 s
@@ -460,7 +460,7 @@ TEST_CASE ("Signs that extend beyond the end of their Source are described, by e
     const auto withSigns = [] (const std::vector<SignTiming>& timings, const SourceFormat& format) {
         auto project = withSourceAdded ({}, { "piece.wav", format }, Layout::getDefault());
         for (const auto& timing : timings)
-            project.scores[0].signs.push_back ({ 0, timing, 0.5, 0xffffffff, TextSign { "Fade" } });
+            project.scores[0].content.signs.push_back ({ 0, timing, 0.5, 0xffffffff, TextSign { "Fade" } });
         return project;
     };
     const SourceFormat fiveSeconds { 2, 220500, 44100.0 };

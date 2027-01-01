@@ -235,7 +235,7 @@ std::unique_ptr<juce::XmlElement> projectToXml (const Project& project)
     auto version = 1;
     for (const auto& score : project.scores)
     {
-        for (const auto& sign : score.signs)
+        for (const auto& sign : score.content.signs)
         {
             if (std::holds_alternative<ShapeSign> (sign.appearance))
                 version = 4;
@@ -263,8 +263,8 @@ std::unique_ptr<juce::XmlElement> projectToXml (const Project& project)
         auto* element = scores->createNewChildElement (scoreTag);
         element->setAttribute (nameAttribute, score.name);
         element->setAttribute (scoreSourceAttribute, toPath (score.sourceFileName));
-        element->addChildElement (layoutToXml (score.layout).release());
-        writeSigns (*element, score.signs);
+        element->addChildElement (layoutToXml (score.content.layout).release());
+        writeSigns (*element, score.content.signs);
     }
 
     return root;
@@ -304,12 +304,12 @@ ProjectResult projectFromXml (const juce::XmlElement* xml, const juce::File& pro
             score.name = element->getStringAttribute (nameAttribute, juce::File::createFileWithoutCheckingPath (*sourceFileName).getFileNameWithoutExtension());
 
             if (const auto* layout = element->getChildByName (layoutTag))
-                score.layout = layoutFromXml (*layout);
+                score.content.layout = layoutFromXml (*layout);
 
             if (const auto* signs = element->getChildByName (signsTag); version >= 2 && signs != nullptr)
                 for (const auto* sign : signs->getChildIterator())
-                    if (auto read = readSign (*sign, score.layout.getLanes().size(), version))
-                        score.signs.push_back (std::move (*read));
+                    if (auto read = readSign (*sign, score.content.layout.getLanes().size(), version))
+                        score.content.signs.push_back (std::move (*read));
 
             project.scores.push_back (std::move (score));
         }
@@ -322,7 +322,7 @@ Project withSourceAdded (const Project& project, const ProjectSource& source, co
 {
     auto added = project;
     added.sources.push_back (source);
-    added.scores.push_back ({ juce::File::createFileWithoutCheckingPath (source.fileName).getFileNameWithoutExtension(), source.fileName, layout });
+    added.scores.push_back ({ juce::File::createFileWithoutCheckingPath (source.fileName).getFileNameWithoutExtension(), source.fileName, { layout } });
     return added;
 }
 
@@ -374,7 +374,7 @@ std::optional<juce::String> describeSignsBeyondSource (const Project& project, c
 
     for (const auto& score : project.scores)
         if (score.sourceFileName == fileName)
-            count += std::count_if (score.signs.begin(), score.signs.end(), [duration] (const auto& sign) { return sign.timing.getEnd() > duration; });
+            count += std::count_if (score.content.signs.begin(), score.content.signs.end(), [duration] (const auto& sign) { return sign.timing.getEnd() > duration; });
 
     if (count == 0)
         return std::nullopt;

@@ -1,7 +1,6 @@
 #pragma once
 
-#include "Layout.h"
-#include "Sign.h"
+#include "ScoreContent.h"
 #include "SourceLoading.h"
 
 #include <juce_core/juce_core.h>
@@ -28,8 +27,7 @@ struct Score
 {
     juce::String name;
     juce::String sourceFileName;
-    Layout layout = Layout::getDefault();
-    std::vector<Sign> signs {}; // back to front, stored in the same order in the Project file
+    ScoreContent content {};
 
     bool operator== (const Score&) const = default;
 };

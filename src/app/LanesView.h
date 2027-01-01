@@ -3,7 +3,7 @@
 #include "Lane.h"
 
 #include <Lanes.h>
-#include <Sign.h>
+#include <ScoreContent.h>
 
 namespace diffuscore
 {
@@ -13,7 +13,7 @@ namespace diffuscore
 
     While the Layout is editable (setLayoutEditable()), dragging the divider between two Lanes moves height between
     them alone, never making either shorter than a minimum (about 32 pixels), and reports the new Layout through
-    onLayoutChanged once the drag ends. The heights stay proportions, so a resized window scales every Lane; in a
+    onContentChanged once the drag ends. The heights stay proportions, so a resized window scales every Lane; in a
     window too small for every Lane to have the minimum, they all shrink in proportion.
 
     While the Layout is editable, each Lane shows a menu button in its top-right corner opening the Lane menu
@@ -25,7 +25,7 @@ namespace diffuscore
     Send backward, Opacity, its colours for a Waveform Layer, Remove, unless it is the Layout's last), a move grip dragging it up or down within its
     Lane, and a resize grip changing its height down to a minimum (16 pixels), both stopping at the Lane's edges.
     Opacity and each colour open a callout by the Layer's menu button, a slider or a colour selector whose changes
-    show at once. Menu changes are reported through onLayoutChanged at once; grip drags, as divider drags, once they
+    show at once. Menu changes are reported through onContentChanged at once; grip drags, as divider drags, once they
     end; opacity and colours, once their callout closes. A context click on a Lane creates or edits a Sign.
     Clicking a Sign selects it. Dragging its body moves it and dragging a handle edits its time. Either
     drag suspends Follow. Clicking the background seeks.
@@ -49,26 +49,23 @@ public:
     explicit LanesView (SourceAnalyses& analyses);
     ~LanesView() override;
 
-    /** Builds the Lanes from this Layout, each under a thin divider, drawing their Layers with its scales, if it
-        differs from the current one; when the number of Lanes is the same, the Lanes are kept and told their new
-        Layers and scales. The Visible Range, Follow and
-        the Playhead stay as they were. A drag of a divider or a grip under way is abandoned, as is an edit of a
-        Layer's opacity or colours, closing its callout. */
-    void setLayout (const Layout& layout);
+    /** Shows this Score's Layout and the Signs in its Lanes. If the Layout differs from the current one, builds the
+        Lanes from it, each under a thin divider, drawing their Layers with its scales; when the number of Lanes is the
+        same, the Lanes are kept and told their new Layers and scales. The Visible Range, Follow and the Playhead stay
+        as they were. A drag of a divider or a grip under way is abandoned, as is an edit of a Layer's opacity or
+        colours, closing its callout. If the Layout or the Signs differ, so are a drag of a Sign and an edit in the Sign
+        editor. */
+    void setContent (const ScoreContent& content);
 
     /** Whether the performer may drag the dividers and use the Lane and Layer controls (menu buttons and grips).
         Switched off, a drag under way ends where it is, reporting the Layout as a finished drag does, and so does an
         edit of a Layer's opacity or colours, closing its callout. */
     void setLayoutEditable (bool shouldBeEditable);
 
-    /** Called with the new Layout when the performer has finished dragging a divider or a grip, or closed the
-        callout of a Layer's opacity or colour, if it changed, and on every other change made through the Lane and
-        Layer menus. */
-    std::function<void (const Layout&, const std::vector<Sign>&)> onLayoutChanged;
-
-    /** Draws the Score's Signs. Layout edits that change their Lane indices report them with the new Layout. */
-    void setSigns (const std::vector<Sign>& signs);
-    std::function<void (const std::vector<Sign>&)> onSignsChanged;
+    /** Called with the whole content, as shown, after every edit the performer makes to the Layout or the Signs: once
+        a drag of a divider, a grip or a Sign has ended, or the callout of a Layer's opacity or colour has closed, if it
+        changed anything, and on every change made through the Lane, Layer and Sign menus or the Sign editor. */
+    std::function<void (const ScoreContent&)> onContentChanged;
 
     /** Maps the Lanes over this Source, from the whole Source with Follow on, or over nothing when nullptr.
         The Lanes draw it once the SourceAnalyses have analysed it. */
@@ -131,6 +128,8 @@ private:
 
     /** Applies a change to the shared state, then tells the Lanes and listeners what it changed. */
     void change (const std::function<void (Lanes&)>& changeLanes);
+    /** Shows this Layout, ending a drag of a divider or a grip, or an edit of a Layer, without reporting it. */
+    void setLayout (const Layout& newLayout);
     /** setLayout(), without ending a drag of a divider or a grip: for the drag itself. */
     void applyLayout (const Layout& newLayout);
     void updateWidths();
@@ -178,15 +177,11 @@ private:
     void endDrag();
     /** Applies and reports a Layout chosen in a Lane or Layer menu, unless the Layout has changed since it opened. */
     void applyMenuChoice (const Layout& layoutAtOpen, const Layout& newLayout);
-    void notifyLayoutChanged();
+    void setSigns (const std::vector<Sign>& newSigns);
+    void notifyContentChanged();
 
-    enum class LaneEdit
-    {
-        insert,
-        swap,
-        remove
-    };
-    void applyLaneEdit (const Layout& newLayout, LaneEdit edit, size_t index, size_t other = 0);
+    /** Applies and reports the content after adding, moving or removing a Lane. */
+    void applyLaneEdit (const ScoreContent& edited);
     void removeLane (size_t laneIndex);
 
     struct SignPlacement
@@ -264,8 +259,8 @@ private:
 
     SourceAnalyses& analyses;
     Lanes lanes;
-    Layout layout = Layout::getDefault();
-    std::vector<std::unique_ptr<Lane>> laneList; // top to bottom, as in layout
+    ScoreContent scoreContent;
+    std::vector<std::unique_ptr<Lane>> laneList; // top to bottom, as in the Layout
     bool layoutEditable = false;
     bool sourceIsStereo = false; // the Lane menu offers Waveform L and R only for a stereo Source
     std::optional<DividerDrag> dividerDrag;
@@ -273,7 +268,6 @@ private:
     std::optional<LayerEdit> layerEdit;
     juce::Component::SafePointer<juce::CallOutBox> layerEditor; // the callout of layerEdit, while open
     int lastLayerEditId = 0;
-    std::vector<Sign> signs;
     std::optional<Sign> copiedSign;
     std::optional<size_t> selectedSign;
     std::optional<SignDrag> signDrag;

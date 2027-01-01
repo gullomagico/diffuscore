@@ -52,19 +52,19 @@ std::vector<MainComponent::Command> MainComponent::describeCommands()
     // The scales act on the open Score's Layout, in Editor mode only: the only mode so far.
     const auto changeLayout = [this] (auto change) {
         if (const auto* score = getScore())
-            setScoreLayout (change (score->layout));
+            setScoreLayout (change (score->content.layout));
     };
     const auto amplitudeScaleIs = [this] (AmplitudeScale scale) {
         const auto* score = getScore();
-        return score != nullptr && score->layout.getAmplitudeScale() == scale;
+        return score != nullptr && score->content.layout.getAmplitudeScale() == scale;
     };
     const auto frequencyScaleIs = [this] (FrequencyScale scale) {
         const auto* score = getScore();
-        return score != nullptr && score->layout.getFrequencyScale() == scale;
+        return score != nullptr && score->content.layout.getFrequencyScale() == scale;
     };
     const auto decibelFloorIs = [this] (DecibelFloor floor) {
         const auto* score = getScore();
-        return score != nullptr && score->layout.getDecibelFloor() == floor;
+        return score != nullptr && score->content.layout.getDecibelFloor() == floor;
     };
     const juce::String amplitudeScaleDescription ("How the Waveform maps amplitude to height in this Score");
     const juce::String frequencyScaleDescription ("How the Spectrogram maps frequency to height in this Score");
