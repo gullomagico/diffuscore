@@ -1,14 +1,18 @@
 #include "ProjectFolder.h"
 
+#include <cstring>
+
 namespace diffuscore
 {
 namespace
 {
+constexpr int chunkBytes = 1 << 20;
+
 /** Copies the bytes of one file to a new file, reporting progress over all the bytes being copied as one. */
 class ChunkedCopy
 {
 public:
-    ChunkedCopy (juce::int64 totalBytesToCopy, const CopyProgressCallback& progressCallback)
+    ChunkedCopy (juce::int64 totalBytesToCopy, const FileProgressCallback& progressCallback)
         : totalBytes (std::max<juce::int64> (1, totalBytesToCopy)), onProgress (progressCallback)
     {
     }
@@ -54,12 +58,76 @@ public:
     }
 
 private:
-    static constexpr int chunkBytes = 1 << 20;
-
     const juce::int64 totalBytes;
-    const CopyProgressCallback& onProgress;
+    const FileProgressCallback& onProgress;
     juce::int64 bytesCopied = 0;
 };
+
+/** Reads exactly this many bytes, however many reads it takes. False if they can't all be read. */
+bool readFully (juce::InputStream& input, char* buffer, int bytes)
+{
+    for (int done = 0; done < bytes;)
+    {
+        const auto read = input.read (buffer + done, bytes - done);
+
+        if (read <= 0)
+            return false;
+
+        done += read;
+    }
+
+    return true;
+}
+
+enum class Comparison
+{
+    same,
+    different,
+    cancelled
+};
+
+/** Whether two files hold the same bytes, reading no further than the first chunk that differs. A file that can't be read
+    to its end is different. */
+Comparison compareBytes (const juce::File& first, const juce::File& second, const FileProgressCallback& onProgress)
+{
+    juce::FileInputStream firstInput (first), secondInput (second);
+
+    if (! firstInput.openedOk() || ! secondInput.openedOk() || firstInput.getTotalLength() != secondInput.getTotalLength())
+        return Comparison::different;
+
+    const auto totalBytes = firstInput.getTotalLength();
+    juce::HeapBlock<char> firstBuffer (chunkBytes), secondBuffer (chunkBytes);
+
+    for (juce::int64 compared = 0; compared < totalBytes;)
+    {
+        const auto wanted = (int) std::min<juce::int64> (chunkBytes, totalBytes - compared);
+
+        if (! readFully (firstInput, firstBuffer, wanted) || ! readFully (secondInput, secondBuffer, wanted)
+            || std::memcmp (firstBuffer, secondBuffer, (size_t) wanted) != 0)
+            return Comparison::different;
+
+        compared += wanted;
+
+        if (! onProgress ((double) compared / (double) totalBytes))
+            return Comparison::cancelled;
+    }
+
+    return Comparison::same;
+}
+
+/** The files directly in this folder that may hold the same bytes as this one, going by their size: first the one of the
+    same name, if any, then by name. Leaves out symbolic links, whose bytes may be elsewhere. */
+juce::Array<juce::File> findPossibleDuplicates (const juce::File& folder, const juce::File& file)
+{
+    auto found = folder.findChildFiles (juce::File::findFiles, false);
+    found.removeIf ([size = file.getSize()] (const juce::File& other) { return other.isSymbolicLink() || other.getSize() != size; });
+    found.sort();
+
+    if (const auto sameName = found.indexOf (folder.getChildFile (file.getFileName())); sameName > 0)
+        found.move (sameName, 0);
+
+    return found;
+}
 
 /** Where a copy of a file of this name goes in this folder: under that name, or with " (2)", " (3)"... before the
     extension if the name is taken. */
@@ -151,37 +219,90 @@ ProjectResult createProject (const juce::File& folder)
     return ProjectResult::opened (std::move (project));
 }
 
-SourceCopyResult copySourceIntoProject (const juce::File& original, const Project& project, const CopyProgressCallback& onProgress)
+SourceFileResult SourceFileResult::copied (const juce::File& newCopy)
 {
-    if (! original.existsAsFile())
-        return { {}, "\"" + original.getFileName() + "\" does not exist, or is not a file.", false };
+    return { newCopy, true, {}, false };
+}
+
+SourceFileResult SourceFileResult::reused (const juce::File& alreadyInSources)
+{
+    return { alreadyInSources, false, {}, false };
+}
+
+SourceFileResult SourceFileResult::refused (juce::String reason)
+{
+    return { {}, false, std::move (reason), false };
+}
+
+SourceFileResult SourceFileResult::cancelledByCaller()
+{
+    return { {}, false, {}, true };
+}
+
+SourceFileResult bringSourceIntoProject (const juce::File& chosen, const Project& project, juce::int64 freeDiskBytes,
+                                         const FileProgressCallback& onProgress)
+{
+    if (! chosen.existsAsFile())
+        return SourceFileResult::refused ("\"" + chosen.getFileName() + "\" does not exist, or is not a file.");
 
     const auto sources = project.getSourcesFolder();
 
+    if (chosen.getParentDirectory() == sources)
+        return SourceFileResult::reused (chosen);
+
     if (sources.createDirectory().failed())
-        return { {}, "The folder \"" + sources.getFullPathName() + "\" could not be created.", false };
+        return SourceFileResult::refused ("The folder \"" + sources.getFullPathName() + "\" could not be created.");
 
-    if (const auto refusal = refusalBeforeCopying (original.getSize(), sources.getBytesFreeOnVolume()))
-        return { {}, *refusal, false };
+    // Each comparison, and the copy if it comes to that, is one step of the same size. A comparison that ends early
+    // jumps to the next step, so the progress only goes forward.
+    const auto candidates = findPossibleDuplicates (sources, chosen);
+    auto stepsDone = 0;
+    const FileProgressCallback onStepProgress = [&] (double stepProgress) {
+        return ! onProgress || onProgress ((stepsDone + stepProgress) / (candidates.size() + 1));
+    };
 
-    const auto copy = getFreeFile (sources, original.getFileName());
+    for (const auto& candidate : candidates)
+    {
+        switch (compareBytes (chosen, candidate, onStepProgress))
+        {
+            case Comparison::same:
+                return SourceFileResult::reused (candidate);
+            case Comparison::cancelled:
+                return SourceFileResult::cancelledByCaller();
+            case Comparison::different:
+                break;
+        }
 
-    switch (ChunkedCopy (original.getSize(), onProgress).copy (original, copy))
+        ++stepsDone;
+    }
+
+    if (const auto refusal = refusalBeforeCopying (chosen.getSize(), freeDiskBytes))
+        return SourceFileResult::refused (*refusal);
+
+    const auto copy = getFreeFile (sources, chosen.getFileName());
+
+    switch (ChunkedCopy (chosen.getSize(), onStepProgress).copy (chosen, copy))
     {
         case ChunkedCopy::Outcome::copied:
-            return { copy, {}, false };
+            return SourceFileResult::copied (copy);
         case ChunkedCopy::Outcome::cancelled:
             copy.deleteFile();
-            return { {}, {}, true };
+            return SourceFileResult::cancelledByCaller();
         case ChunkedCopy::Outcome::failed:
             break;
     }
 
     copy.deleteFile();
-    return { {}, "\"" + original.getFileName() + "\" could not be copied into the Project.", false };
+    return SourceFileResult::refused ("\"" + chosen.getFileName() + "\" could not be copied into the Project.");
 }
 
-ProjectResult saveProjectAs (const Project& project, const juce::File& newFolder, const CopyProgressCallback& onProgress)
+void discardUnusedSource (const SourceFileResult& result)
+{
+    if (result.isNewCopy)
+        result.file.deleteFile();
+}
+
+ProjectResult saveProjectAs (const Project& project, const juce::File& newFolder, const FileProgressCallback& onProgress)
 {
     const auto folder = project.getFolder();
 

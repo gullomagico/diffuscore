@@ -121,7 +121,7 @@ std::vector<MainComponent::Command> MainComponent::describeCommands()
         {
             .id = addSource,
             .name = "Add Source...",
-            .description = "Copies the audio file of the piece into the empty Project",
+            .description = "Adds the audio file of the piece to the empty Project, which keeps its own copy",
             .category = "File",
             .perform = addSourceToEmptyProject,
             .isActive = [this] { return project.has_value() && getScore() == nullptr && ! isBusy(); },
@@ -129,7 +129,7 @@ std::vector<MainComponent::Command> MainComponent::describeCommands()
         {
             .id = locateSource,
             .name = "Locate Source...",
-            .description = "Copies a replacement for the Score's missing Source into the Project",
+            .description = "Puts an audio file in place of the Score's missing Source, keeping a copy in the Project",
             .category = "File",
             .perform = locateMissingSource,
             .isActive = [this] { return getScore() != nullptr && source == nullptr && ! isBusy(); },
@@ -137,7 +137,7 @@ std::vector<MainComponent::Command> MainComponent::describeCommands()
         {
             .id = replaceSource, // in Editor mode only: the only mode so far
             .name = "Replace Source...",
-            .description = "Copies another audio file into the Project in place of the Score's Source, keeping the times of its Signs",
+            .description = "Puts another audio file in place of the Score's Source, keeping a copy in the Project and the times of the Signs",
             .category = "File",
             .perform = replacePresentSource,
             .isActive = [this] { return getScore() != nullptr && source != nullptr && ! isBusy(); },

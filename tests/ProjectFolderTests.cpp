@@ -5,6 +5,9 @@
 
 #include <ProjectFolder.h>
 
+#include <algorithm>
+#include <filesystem>
+
 using namespace diffuscore;
 using Catch::Matchers::ContainsSubstring;
 
@@ -17,6 +20,8 @@ juce::File writeOriginal (const juce::File& file, const juce::MemoryBlock& bytes
     REQUIRE (file.replaceWithData (bytes.getData(), bytes.getSize()));
     return file;
 }
+
+constexpr juce::int64 plentyOfDisk = 1LL << 40;
 
 juce::MemoryBlock someBytes (size_t size)
 {
@@ -35,6 +40,18 @@ juce::MemoryBlock readBytes (const juce::File& file)
     return bytes;
 }
 
+/** The names of the files in the Project's Sources folder, sorted. */
+juce::StringArray sourceFileNames (const Project& project)
+{
+    juce::StringArray names;
+
+    for (const auto& file : project.getSourcesFolder().findChildFiles (juce::File::findFiles, false))
+        names.add (file.getFileName());
+
+    names.sort (false);
+    return names;
+}
+
 Project createIn (const juce::File& folder)
 {
     auto result = createProject (folder);
@@ -46,9 +63,9 @@ Project createIn (const juce::File& folder)
 Project makeSavedProject (const juce::File& folder, const juce::File& original)
 {
     auto project = createIn (folder);
-    const auto copy = copySourceIntoProject (original, project);
-    REQUIRE (copy.copy.existsAsFile());
-    project = withSourceAdded (project, { copy.copy.getFileName(), { 2, 1000, 48000.0 } },
+    const auto copy = bringSourceIntoProject (original, project, plentyOfDisk);
+    REQUIRE (copy.file.existsAsFile());
+    project = withSourceAdded (project, { copy.file.getFileName(), { 2, 1000, 48000.0 } },
                                Layout::getDefault().withFrequencyScale (FrequencyScale::linear));
     REQUIRE (writeProject (project).wasOk());
     return project;
@@ -151,11 +168,11 @@ TEST_CASE ("A Source added to a Project is a byte-for-byte copy of the original 
     const auto project = createIn (test.folder.getChildFile ("My Piece"));
 
     auto progressReports = 0;
-    const auto result = copySourceIntoProject (original, project, [&] (double) { ++progressReports; return true; });
+    const auto result = bringSourceIntoProject (original, project, plentyOfDisk, [&] (double) { ++progressReports; return true; });
 
     CHECK (result.refusal.isEmpty());
-    CHECK (result.copy == test.folder.getChildFile ("My Piece/Sources/piece.flac"));
-    CHECK (readBytes (result.copy) == bytes);
+    CHECK (result.file == test.folder.getChildFile ("My Piece/Sources/piece.flac"));
+    CHECK (readBytes (result.file) == bytes);
     CHECK (original.existsAsFile());
     CHECK (progressReports > 0);
 }
@@ -167,13 +184,13 @@ TEST_CASE ("A Source whose name is taken in Sources gets a suffix, leaving the f
     const auto first = writeOriginal (test.folder.getChildFile ("a/piece.wav"), someBytes (10));
     const auto second = writeOriginal (test.folder.getChildFile ("b/piece.wav"), someBytes (20));
 
-    const auto firstCopy = copySourceIntoProject (first, project);
-    const auto secondCopy = copySourceIntoProject (second, project);
+    const auto firstCopy = bringSourceIntoProject (first, project, plentyOfDisk);
+    const auto secondCopy = bringSourceIntoProject (second, project, plentyOfDisk);
 
-    CHECK (firstCopy.copy.getFileName() == "piece.wav");
-    CHECK (secondCopy.copy.getFileName() == "piece (2).wav");
-    CHECK (readBytes (firstCopy.copy) == someBytes (10));
-    CHECK (readBytes (secondCopy.copy) == someBytes (20));
+    CHECK (firstCopy.file.getFileName() == "piece.wav");
+    CHECK (secondCopy.file.getFileName() == "piece (2).wav");
+    CHECK (readBytes (firstCopy.file) == someBytes (10));
+    CHECK (readBytes (secondCopy.file) == someBytes (20));
 }
 
 TEST_CASE ("A copy of a Source stopped while under way leaves nothing behind", "[project]")
@@ -182,19 +199,186 @@ TEST_CASE ("A copy of a Source stopped while under way leaves nothing behind", "
     const auto project = createIn (test.folder.getChildFile ("My Piece"));
     const auto original = writeOriginal (test.folder.getChildFile ("piece.wav"), someBytes (3 * 1024 * 1024));
 
-    const auto result = copySourceIntoProject (original, project, [] (double) { return false; });
+    const auto result = bringSourceIntoProject (original, project, plentyOfDisk, [] (double) { return false; });
 
     CHECK (result.cancelled);
     CHECK_FALSE (test.folder.getChildFile ("My Piece/Sources/piece.wav").exists());
+}
+
+TEST_CASE ("An audio file chosen in the Project's own Sources folder is used as it is, without comparing or copying", "[project]")
+{
+    TestFolder test;
+    const auto project = createIn (test.folder.getChildFile ("My Piece"));
+    writeOriginal (project.getSourcesFolder().getChildFile ("a.wav"), someBytes (100));
+    const auto chosen = writeOriginal (project.getSourcesFolder().getChildFile ("b.wav"), someBytes (100));
+
+    auto progressReports = 0;
+    const auto result = bringSourceIntoProject (chosen, project, 0, [&] (double) { ++progressReports; return true; });
+
+    CHECK (result.file == chosen);
+    CHECK_FALSE (result.isNewCopy);
+    CHECK (progressReports == 0);
+    CHECK (sourceFileNames (project) == juce::StringArray { "a.wav", "b.wav" });
+}
+
+TEST_CASE ("A file identical to one in Sources under another name reuses that file and its name, needing no free disk space", "[project]")
+{
+    TestFolder test;
+    const auto project = createIn (test.folder.getChildFile ("My Piece"));
+    const auto bytes = someBytes (3 * 1024 * 1024 + 17);
+    const auto existing = writeOriginal (project.getSourcesFolder().getChildFile ("piece.wav"), bytes);
+    const auto chosen = writeOriginal (test.folder.getChildFile ("renamed.wav"), bytes);
+
+    const auto result = bringSourceIntoProject (chosen, project, 0);
+
+    CHECK (result.refusal.isEmpty());
+    CHECK (result.file == existing);
+    CHECK_FALSE (result.isNewCopy);
+    CHECK (sourceFileNames (project) == juce::StringArray { "piece.wav" });
+    CHECK (readBytes (existing) == bytes);
+}
+
+TEST_CASE ("Of several identical files in Sources, the one with the chosen file's name is reused", "[project]")
+{
+    TestFolder test;
+    const auto project = createIn (test.folder.getChildFile ("My Piece"));
+
+    for (const auto* name : { "a.wav", "piece.wav", "z.wav" })
+        writeOriginal (project.getSourcesFolder().getChildFile (name), someBytes (100));
+
+    const auto chosen = writeOriginal (test.folder.getChildFile ("piece.wav"), someBytes (100));
+    CHECK (bringSourceIntoProject (chosen, project, plentyOfDisk).file.getFileName() == "piece.wav");
+}
+
+TEST_CASE ("A file that differs from one of the same name and size in Sources is copied with a suffix, its progress never going back", "[project]")
+{
+    TestFolder test;
+    const auto project = createIn (test.folder.getChildFile ("My Piece"));
+    const auto bytes = someBytes (3 * 1024 * 1024 + 17);
+    auto edited = bytes;
+    edited[bytes.getSize() - 1] ^= 1;
+    auto editedEarlier = bytes;
+    editedEarlier[1024 * 1024 + 5] ^= 1;
+
+    const auto existing = writeOriginal (project.getSourcesFolder().getChildFile ("piece.wav"), edited);
+    writeOriginal (project.getSourcesFolder().getChildFile ("other.wav"), editedEarlier);
+    const auto chosen = writeOriginal (test.folder.getChildFile ("piece.wav"), bytes);
+
+    std::vector<double> progress;
+    const auto result = bringSourceIntoProject (chosen, project, plentyOfDisk, [&] (double soFar) { progress.push_back (soFar); return true; });
+
+    CHECK (result.file.getFileName() == "piece (2).wav");
+    CHECK (result.isNewCopy);
+    CHECK (readBytes (result.file) == bytes);
+    CHECK (readBytes (existing) == edited);
+    REQUIRE_FALSE (progress.empty());
+    CHECK (std::is_sorted (progress.begin(), progress.end()));
+    CHECK (progress.front() > 0.0);
+    CHECK (progress.back() >= 1.0);
+    CHECK (progress.back() <= 1.0);
+}
+
+TEST_CASE ("Cancelling while comparing leaves Sources as it was", "[project]")
+{
+    TestFolder test;
+    const auto project = createIn (test.folder.getChildFile ("My Piece"));
+    const auto bytes = someBytes (3 * 1024 * 1024);
+    const auto existing = writeOriginal (project.getSourcesFolder().getChildFile ("piece.wav"), bytes);
+    const auto chosen = writeOriginal (test.folder.getChildFile ("piece.wav"), bytes);
+
+    // No free disk space: only a comparison can be under way, as a copy would be refused.
+    const auto result = bringSourceIntoProject (chosen, project, 0, [] (double) { return false; });
+
+    CHECK (result.cancelled);
+    CHECK (result.file == juce::File());
+    CHECK (sourceFileNames (project) == juce::StringArray { "piece.wav" });
+    CHECK (readBytes (existing) == bytes);
+}
+
+TEST_CASE ("A needed copy that does not fit in the free disk space is refused, leaving Sources as it was", "[project]")
+{
+    TestFolder test;
+    const auto project = createIn (test.folder.getChildFile ("My Piece"));
+    const auto chosen = writeOriginal (test.folder.getChildFile ("piece.wav"), someBytes (100));
+
+    const auto result = bringSourceIntoProject (chosen, project, 99);
+
+    CHECK_THAT (result.refusal.toStdString(), ContainsSubstring ("Not enough free disk space"));
+    CHECK (sourceFileNames (project).isEmpty());
+}
+
+TEST_CASE ("A file in Sources that can't be read counts as different, and an unreadable chosen file is refused", "[project]")
+{
+    TestFolder test;
+    const auto project = createIn (test.folder.getChildFile ("My Piece"));
+    const auto existing = writeOriginal (project.getSourcesFolder().getChildFile ("piece.wav"), someBytes (100));
+    const auto chosen = writeOriginal (test.folder.getChildFile ("piece.wav"), someBytes (100));
+
+    const auto makeUnreadable = [] (const juce::File& file) {
+        std::filesystem::permissions (file.getFullPathName().toStdString(), std::filesystem::perms::none);
+
+        if (juce::FileInputStream (file).openedOk())
+            SKIP ("This system or user can read any file");
+    };
+
+    SECTION ("In Sources")
+    {
+        makeUnreadable (existing);
+        const auto result = bringSourceIntoProject (chosen, project, plentyOfDisk);
+        CHECK (result.file.getFileName() == "piece (2).wav");
+        CHECK (result.isNewCopy);
+    }
+
+    SECTION ("Chosen")
+    {
+        makeUnreadable (chosen);
+        const auto result = bringSourceIntoProject (chosen, project, plentyOfDisk);
+        CHECK (result.refusal.isNotEmpty());
+        CHECK (sourceFileNames (project) == juce::StringArray { "piece.wav" });
+    }
+}
+
+TEST_CASE ("A symbolic link in Sources to the chosen file is not reused, so the Project gets its own copy", "[project]")
+{
+    TestFolder test;
+    const auto project = createIn (test.folder.getChildFile ("My Piece"));
+    const auto chosen = writeOriginal (test.folder.getChildFile ("piece.wav"), someBytes (100));
+
+    if (! chosen.createSymbolicLink (project.getSourcesFolder().getChildFile ("piece.wav"), false))
+        SKIP ("This system or user can't create symbolic links");
+
+    const auto result = bringSourceIntoProject (chosen, project, plentyOfDisk);
+    CHECK (result.file.getFileName() == "piece (2).wav");
+    CHECK (result.isNewCopy);
+}
+
+TEST_CASE ("Discarding a Source that could not be loaded deletes a new copy, but never a reused file", "[project]")
+{
+    TestFolder test;
+    const auto project = createIn (test.folder.getChildFile ("My Piece"));
+    const auto chosen = writeOriginal (test.folder.getChildFile ("piece.wav"), someBytes (100));
+
+    const auto copied = bringSourceIntoProject (chosen, project, plentyOfDisk);
+    const auto reused = bringSourceIntoProject (chosen, project, plentyOfDisk);
+    const auto chosenInside = bringSourceIntoProject (copied.file, project, plentyOfDisk);
+    REQUIRE (copied.isNewCopy);
+
+    discardUnusedSource (reused);
+    discardUnusedSource (chosenInside);
+    CHECK (copied.file.existsAsFile());
+
+    discardUnusedSource (copied);
+    CHECK_FALSE (copied.file.exists());
+    CHECK (chosen.existsAsFile());
 }
 
 TEST_CASE ("A missing original file is refused with a message", "[project]")
 {
     TestFolder test;
     const auto project = createIn (test.folder.getChildFile ("My Piece"));
-    const auto result = copySourceIntoProject (test.folder.getChildFile ("gone.wav"), project);
+    const auto result = bringSourceIntoProject (test.folder.getChildFile ("gone.wav"), project, plentyOfDisk);
 
-    CHECK_FALSE (result.copy.exists());
+    CHECK_FALSE (result.file.exists());
     CHECK (result.refusal.isNotEmpty());
 }
 
@@ -361,19 +545,19 @@ TEST_CASE ("Signs keep their times through a shorter replacement, saved and reop
     auto project = createIn (test.folder.getChildFile ("Piece"));
     const auto layout = Layout::getDefault().withAmplitudeScale (AmplitudeScale::decibel);
     const SourceFormat originalFormat { 2, 480000, 48000.0 }; // 10 s
-    const auto originalCopy = copySourceIntoProject (original, project);
-    REQUIRE (originalCopy.copy.existsAsFile());
-    project = withSourceAdded (project, { originalCopy.copy.getFileName(), originalFormat }, layout);
+    const auto originalCopy = bringSourceIntoProject (original, project, plentyOfDisk);
+    REQUIRE (originalCopy.file.existsAsFile());
+    project = withSourceAdded (project, { originalCopy.file.getFileName(), originalFormat }, layout);
 
     const std::vector<Sign> signs { { 0, { 8.0 }, 0.5, 0xffffffff, TextSign { "Hidden" } },
                                     { 1, { 2.0, 6.5 }, 0.25, 0xffff0000, ShapeSign { ShapeSign::Form::arrow } } };
     project.scores[0].content.signs = signs;
 
     const auto replaceSavedAndReopened = [&] (const juce::File& file, const SourceFormat& format) {
-        const auto copy = copySourceIntoProject (file, project);
-        REQUIRE (copy.copy.existsAsFile());
-        CHECK (readBytes (copy.copy) == readBytes (file));
-        project = withSourceReplaced (project, project.sources[0].fileName, { copy.copy.getFileName(), format });
+        const auto brought = bringSourceIntoProject (file, project, plentyOfDisk);
+        REQUIRE (brought.file.existsAsFile());
+        CHECK (readBytes (brought.file) == readBytes (file));
+        project = withSourceReplaced (project, project.sources[0].fileName, { brought.file.getFileName(), format });
         REQUIRE (writeProject (project).wasOk());
         const auto reopened = readProject (project.getFolder());
         REQUIRE (reopened.project.has_value());
@@ -389,6 +573,10 @@ TEST_CASE ("Signs keep their times through a shorter replacement, saved and reop
 
     replaceSavedAndReopened (substitute, { 2, 220500, 44100.0 }); // 5 s
     replaceSavedAndReopened (original, originalFormat);
+
+    // The original's copy is used again, rather than copied a second time.
+    CHECK (project.sources[0].fileName == "piece.wav");
+    CHECK (sourceFileNames (project) == juce::StringArray { "piece.wav", "substitute.wav" });
 }
 
 TEST_CASE ("Signs that extend beyond the end of their Source are described, by elapsed time", "[project]")

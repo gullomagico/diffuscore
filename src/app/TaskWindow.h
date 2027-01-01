@@ -6,8 +6,8 @@
 
 namespace diffuscore
 {
-/** Runs a task on a background thread, showing a progress bar with a Cancel button: copying a Source into a
-    Project, decoding it, or copying a whole Project. */
+/** Runs a task on a background thread, showing a progress bar with a Cancel button: bringing a Source into
+    a Project, decoding it, or copying a whole Project. */
 class TaskWindow final : public juce::ThreadWithProgressWindow
 {
 public:

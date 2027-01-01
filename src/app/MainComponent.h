@@ -197,7 +197,7 @@ private:
         whose own copy stays in the Sources folder: it may be the performer's only one. */
     void chooseSourceFile (std::optional<ProjectSource> replaced);
     void startAddingSource (const juce::File& original, std::optional<ProjectSource> replaced);
-    void sourceAdded (juce::File original, SourceCopyResult copy, SourceLoadResult load, bool cancelled, std::optional<ProjectSource> replaced);
+    void sourceAdded (juce::File original, SourceFileResult file, SourceLoadResult load, bool cancelled, std::optional<ProjectSource> replaced);
     void startLoadingScoreSource();
     void scoreSourceLoaded (juce::File file, SourceLoadResult result, bool cancelled);
     void offerToLocateSource();

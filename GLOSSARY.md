@@ -13,7 +13,7 @@ What a performer builds in a Project for one piece: its Signs and its Layout. A 
 _Avoid_: Project, session, track
 
 **Source**:
-The stereo or mono PCM audio a Score is built on. A Project holds each of its Sources once, as a copy of the original audio file made when the Source was added.
+The stereo or mono PCM audio a Score is built on. A Project holds each of its Sources once, as its own copy of the original audio file.
 _Avoid_: Track, clip, file, audio
 
 **Playlist** _(planned)_:

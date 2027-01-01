@@ -471,7 +471,7 @@ void MainComponent::paint (juce::Graphics& g)
         // An empty Project invites the performer to add its Source.
         const EmptyViewLayout layout (getLocalBounds());
         const auto headline = "\"" + project->getProject().getName() + "\" has no Source yet";
-        const auto hint = "Add the audio file of the piece: DiffuScore copies it into the Project";
+        const auto hint = "Add the audio file of the piece: DiffuScore keeps a copy in the Project";
         const auto formats = describeSupportedFormats();
 
         g.setColour (textColour);
@@ -838,27 +838,28 @@ void MainComponent::startAddingSource (const juce::File& original, std::optional
 
     struct Outcome
     {
-        SourceCopyResult copy;
+        SourceFileResult file;
         SourceLoadResult load;
     };
 
     auto outcome = std::make_shared<Outcome>();
 
-    // The copy first, then the copy decoded, so the Source is what the Project holds (ADR-0011).
-    auto copyAndLoad = [outcome, original, projectToCopyInto = project->getProject()] (const TaskWindow::ProgressCallback& onProgress) {
-        outcome->copy = copySourceIntoProject (original, projectToCopyInto, [&] (double progress) { return onProgress (0.5 * progress); });
+    // First the Project's own file, then that file decoded, so the Source is what the Project holds (ADR-0011).
+    auto bringAndLoad = [outcome, original, openProject = project->getProject()] (const TaskWindow::ProgressCallback& onProgress) {
+        outcome->file = bringSourceIntoProject (original, openProject, openProject.getSourcesFolder().getBytesFreeOnVolume(),
+                                                [&] (double progress) { return onProgress (0.5 * progress); });
 
-        if (outcome->copy.copy != juce::File())
-            outcome->load = loadSourceFile (outcome->copy.copy, availableRamBytes(),
+        if (outcome->file.file != juce::File())
+            outcome->load = loadSourceFile (outcome->file.file, availableRamBytes(),
                                             [&] (double progress) { return onProgress (0.5 + 0.5 * progress); });
     };
     auto onFinished = [this, outcome, original, replaced] (bool cancelled) {
-        sourceAdded (original, std::move (outcome->copy), std::move (outcome->load), cancelled, replaced);
+        sourceAdded (original, std::move (outcome->file), std::move (outcome->load), cancelled, replaced);
     };
-    startTask ("Adding " + original.getFileName(), std::move (copyAndLoad), std::move (onFinished));
+    startTask ("Adding " + original.getFileName(), std::move (bringAndLoad), std::move (onFinished));
 }
 
-void MainComponent::sourceAdded (juce::File original, SourceCopyResult copy, SourceLoadResult load, bool cancelled,
+void MainComponent::sourceAdded (juce::File original, SourceFileResult file, SourceLoadResult load, bool cancelled,
                                  std::optional<ProjectSource> replaced)
 {
     // Deletes the window, and the callback that called us: only use the parameters from here on.
@@ -868,11 +869,9 @@ void MainComponent::sourceAdded (juce::File original, SourceCopyResult copy, Sou
 
     if (load.source == nullptr || cancelled)
     {
-        // A copy the Project won't list is not left behind.
-        if (copy.copy != juce::File())
-            copy.copy.deleteFile();
+        discardUnusedSource (file);
 
-        const auto refusal = copy.refusal.isNotEmpty() ? copy.refusal : load.refusal;
+        const auto refusal = file.refusal.isNotEmpty() ? file.refusal : load.refusal;
 
         if (! cancelled && refusal.isNotEmpty())
             showWarning ("Can't add \"" + original.getFileName() + "\"", refusal);
@@ -880,7 +879,7 @@ void MainComponent::sourceAdded (juce::File original, SourceCopyResult copy, Sou
         return;
     }
 
-    const ProjectSource added { copy.copy.getFileName(), { load.source->getNumChannels(), load.source->getLengthInFrames(), load.source->sampleRate } };
+    const ProjectSource added { file.file.getFileName(), { load.source->getNumChannels(), load.source->getLengthInFrames(), load.source->sampleRate } };
 
     // The project file lists the Source at once, so it never misses one its Score needs (ADR-0011); a Source
     // just replaced keeps its copy, no longer listed (ADR-0014). A change to the Score not yet saved stays unsaved.
@@ -960,7 +959,7 @@ void MainComponent::offerToLocateSource()
                              .withIconType (juce::MessageBoxIconType::WarningIcon)
                              .withTitle ("\"" + missing->fileName + "\" is missing")
                              .withMessage ("The Source \"" + missing->fileName + "\" is no longer in the Sources folder of \"" + project->getProject().getName()
-                                           + "\". The Score opens without it.\n\nLocate a replacement? It will be copied into the Project.")
+                                           + "\". The Score opens without it.\n\nLocate a replacement? The Project will keep its own copy.")
                              .withButton (juce::MessageBoxButtonOptions ("Locate...", 1).withPreferredAction())
                              .withButton (juce::MessageBoxButtonOptions ("Not Now", 0).withRole (juce::MessageBoxButtonRole::cancel))
                              .withAssociatedComponent (this);
