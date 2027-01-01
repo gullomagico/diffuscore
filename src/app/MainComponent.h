@@ -150,7 +150,8 @@ private:
     void showPreferences();
     void applyPreferences();
     void savePreferences();
-    /** The one place that decides whether the performer may change the Layout: under Layout editing. */
+    /** The one place that decides whether the performer may arrange the Lanes and Layers on the Sheet: under Layout
+        editing. The scales can be changed without it (ADR-0010). */
     bool isLayoutEditable() const noexcept;
     /** Switches Layout editing on or off, updating the Lanes, the button and the menu tick. */
     void setLayoutEditing (bool shouldEdit);
