@@ -1,6 +1,8 @@
 #include "ScoreContent.h"
 
 #include <algorithm>
+#include <cstddef>
+#include <utility>
 
 namespace diffuscore
 {
@@ -61,5 +63,58 @@ ScoreContent ScoreContent::withLaneRemoved (size_t laneIndex) const
 size_t ScoreContent::countSignsInLane (size_t laneIndex) const
 {
     return (size_t) std::count_if (signs.begin(), signs.end(), [laneIndex] (const auto& sign) { return sign.laneIndex == laneIndex; });
+}
+
+ScoreContent ScoreContent::withSignAdded (Sign sign) const
+{
+    auto added = *this;
+    added.signs.push_back (std::move (sign));
+    return added;
+}
+
+ScoreContent ScoreContent::withSignReplaced (size_t signIndex, Sign sign) const
+{
+    auto replaced = *this;
+
+    if (signIndex < signs.size())
+        replaced.signs[signIndex] = std::move (sign);
+
+    return replaced;
+}
+
+ScoreContent ScoreContent::withSignRemoved (size_t signIndex) const
+{
+    auto removed = *this;
+
+    if (signIndex < signs.size())
+        removed.signs.erase (removed.signs.begin() + (std::ptrdiff_t) signIndex);
+
+    return removed;
+}
+
+ScoreContent ScoreContent::withSignBroughtToFront (size_t signIndex) const
+{
+    auto reordered = *this;
+
+    if (signIndex < signs.size())
+    {
+        const auto sign = reordered.signs.begin() + (std::ptrdiff_t) signIndex;
+        std::rotate (sign, sign + 1, reordered.signs.end());
+    }
+
+    return reordered;
+}
+
+ScoreContent ScoreContent::withSignSentToBack (size_t signIndex) const
+{
+    auto reordered = *this;
+
+    if (signIndex < signs.size())
+    {
+        const auto sign = reordered.signs.begin() + (std::ptrdiff_t) signIndex;
+        std::rotate (reordered.signs.begin(), sign, sign + 1);
+    }
+
+    return reordered;
 }
 } // namespace diffuscore

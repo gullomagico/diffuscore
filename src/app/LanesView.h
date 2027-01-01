@@ -169,7 +169,8 @@ private:
         unchanged by then. */
     void showLayoutMenu (juce::PopupMenu menu, juce::Component& button, std::vector<std::function<Layout (const Layout&)>> choices,
                          std::function<void (int itemId)> onOtherItem = nullptr);
-    /** Starts a drag of this grip on the Layer of this kind in the Lane at laneIndex, ending any other drag. */
+    /** Starts a drag of this grip on the Layer of this kind in the Lane at laneIndex, ending any other drag, or an edit
+        of a Layer. */
     void startGripDrag (size_t laneIndex, LayerKind kind, Lane::Grip grip);
     /** Moves or resizes the Layer of the grip dragged, by this distance from where the drag started. */
     void dragGrip (int distance);
@@ -209,7 +210,8 @@ private:
     std::optional<SignHit> signAt (juce::Point<float> position) const;
     std::optional<size_t> laneAtY (float y) const;
     void selectSign (std::optional<size_t> index);
-    void notifySignsChanged();
+    /** Applies and reports the content after an edit of its Signs, then selects this one, or none. */
+    void applySignEdit (const ScoreContent& edited, std::optional<size_t> signToSelect);
     void startSignDrag (SignHit hit, juce::Point<float> position);
     void dragSign (juce::Point<float> position);
     void finishSignDrag (bool commit);

@@ -33,6 +33,23 @@ struct ScoreContent
     /** How many Signs the Lane at laneIndex holds: those that removing it removes. */
     size_t countSignsInLane (size_t laneIndex) const;
 
+    /** This content with this Sign added in front of the others, so last in signs. */
+    ScoreContent withSignAdded (Sign sign) const;
+
+    /** This content with the Sign at signIndex replaced by this one, at the same place in the order; unchanged if there
+        is none. */
+    ScoreContent withSignReplaced (size_t signIndex, Sign sign) const;
+
+    /** This content without the Sign at signIndex; unchanged if there is none. */
+    ScoreContent withSignRemoved (size_t signIndex) const;
+
+    /** This content with the Sign at signIndex moved in front of the others, so last in signs; unchanged if there is
+        none. */
+    ScoreContent withSignBroughtToFront (size_t signIndex) const;
+
+    /** As withSignBroughtToFront(), but behind the others, so first in signs. */
+    ScoreContent withSignSentToBack (size_t signIndex) const;
+
     bool operator== (const ScoreContent&) const = default;
 };
 } // namespace diffuscore

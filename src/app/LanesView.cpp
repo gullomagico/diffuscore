@@ -181,6 +181,7 @@ std::optional<size_t> LanesView::indexOf (const Lane& lane) const
 void LanesView::startGripDrag (size_t laneIndex, LayerKind kind, Lane::Grip grip)
 {
     endDrag(); // one drag at a time
+    endLayerEdit(); // as in mouseDown(), which a press on a grip skips: reported later, the edit would end this drag
     gripDrag = GripDrag { laneIndex, kind, grip, scoreContent.layout };
 }
 

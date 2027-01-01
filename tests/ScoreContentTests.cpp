@@ -119,3 +119,60 @@ TEST_CASE ("The Signs of a Lane are counted apart from those of the other Lanes"
     CHECK (content.countSignsInLane (1) == 2);
     CHECK (content.countSignsInLane (3) == 0);
 }
+
+TEST_CASE ("A Sign is added in front of the others", "[score]")
+{
+    const auto content = makeContent();
+    const auto added = content.withSignAdded (makeSign (0, "new"));
+
+    CHECK (added.layout == content.layout);
+    CHECK (added.signs == std::vector { makeSign (2, "bottom"), makeSign (0, "top"), makeSign (1, "middle"), makeSign (1, "middle too"), makeSign (0, "new") });
+}
+
+TEST_CASE ("A Sign is replaced at its place in the order", "[score]")
+{
+    const auto content = makeContent();
+    const auto replaced = content.withSignReplaced (1, makeSign (2, "new"));
+
+    CHECK (replaced.layout == content.layout);
+    CHECK (replaced.signs == std::vector { makeSign (2, "bottom"), makeSign (2, "new"), makeSign (1, "middle"), makeSign (1, "middle too") });
+}
+
+TEST_CASE ("Removing a Sign keeps the others in order", "[score]")
+{
+    const auto content = makeContent();
+    const auto removed = content.withSignRemoved (1);
+
+    CHECK (removed.layout == content.layout);
+    CHECK (removed.signs == std::vector { makeSign (2, "bottom"), makeSign (1, "middle"), makeSign (1, "middle too") });
+}
+
+TEST_CASE ("Bringing a Sign to the front keeps the others in order", "[score]")
+{
+    const auto content = makeContent();
+    const auto reordered = content.withSignBroughtToFront (1);
+
+    CHECK (reordered.layout == content.layout);
+    CHECK (reordered.signs == std::vector { makeSign (2, "bottom"), makeSign (1, "middle"), makeSign (1, "middle too"), makeSign (0, "top") });
+    CHECK (content.withSignBroughtToFront (3) == content);
+}
+
+TEST_CASE ("Sending a Sign to the back keeps the others in order", "[score]")
+{
+    const auto content = makeContent();
+    const auto reordered = content.withSignSentToBack (2);
+
+    CHECK (reordered.layout == content.layout);
+    CHECK (reordered.signs == std::vector { makeSign (1, "middle"), makeSign (2, "bottom"), makeSign (0, "top"), makeSign (1, "middle too") });
+    CHECK (content.withSignSentToBack (0) == content);
+}
+
+TEST_CASE ("Editing a Sign that is not there changes nothing", "[score]")
+{
+    const auto content = makeContent();
+
+    CHECK (content.withSignReplaced (4, makeSign (0, "new")) == content);
+    CHECK (content.withSignRemoved (4) == content);
+    CHECK (content.withSignBroughtToFront (4) == content);
+    CHECK (content.withSignSentToBack (4) == content);
+}

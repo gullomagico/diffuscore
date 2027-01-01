@@ -735,12 +735,9 @@ void LanesView::finishSignDrag (bool commit)
     auto drag = std::move (*signDrag);
     signDrag.reset();
     const auto changed = commit && drag.draft != scoreContent.signs[drag.index];
-    if (changed)
-        scoreContent.signs[drag.index] = std::move (drag.draft);
-
     change ([] (Lanes& shared) { shared.setFollowSuspended (false); });
     if (changed)
-        notifySignsChanged();
+        applySignEdit (scoreContent.withSignReplaced (drag.index, std::move (drag.draft)), drag.index);
     else
         repaint();
 }
@@ -754,8 +751,10 @@ void LanesView::selectSign (std::optional<size_t> index)
     }
 }
 
-void LanesView::notifySignsChanged()
+void LanesView::applySignEdit (const ScoreContent& edited, std::optional<size_t> signToSelect)
 {
+    scoreContent = edited;
+    selectedSign = signToSelect;
     ++sheetRevision;
     repaint();
     notifyContentChanged();
@@ -831,39 +830,32 @@ void LanesView::showSignMenu (const juce::MouseEvent& event, std::optional<size_
                             if (result == 0 || safeThis == nullptr || safeThis->sheetRevision != revision)
                                 return;
 
-                            auto& scoreSigns = safeThis->scoreContent.signs;
-                            const auto item = index ? scoreSigns.begin() + static_cast<std::ptrdiff_t> (*index) : scoreSigns.end();
+                            const auto& content = safeThis->scoreContent;
                             switch (result)
                             {
                                 case editOrCreateText:
-                                    safeThis->showSignEditor (index ? *item : placement, index, anchor);
+                                    safeThis->showSignEditor (index ? content.signs[*index] : placement, index, anchor);
                                     return;
                                 case copy:
-                                    safeThis->copiedSign = *item;
+                                    safeThis->copiedSign = content.signs[*index];
                                     return;
                                 case pasteHere:
-                                    scoreSigns.push_back (std::move (*pastedSign));
-                                    safeThis->selectedSign = scoreSigns.size() - 1;
-                                    break;
+                                    safeThis->applySignEdit (content.withSignAdded (std::move (*pastedSign)), content.signs.size());
+                                    return;
                                 case bringToFront:
-                                    std::rotate (item, item + 1, scoreSigns.end());
-                                    safeThis->selectedSign = scoreSigns.size() - 1;
-                                    break;
+                                    safeThis->applySignEdit (content.withSignBroughtToFront (*index), content.signs.size() - 1);
+                                    return;
                                 case sendToBack:
-                                    std::rotate (scoreSigns.begin(), item, item + 1);
-                                    safeThis->selectedSign = 0;
-                                    break;
+                                    safeThis->applySignEdit (content.withSignSentToBack (*index), 0);
+                                    return;
                                 case deleteSign:
-                                    scoreSigns.erase (item);
-                                    safeThis->selectedSign.reset();
-                                    break;
+                                    safeThis->applySignEdit (content.withSignRemoved (*index), std::nullopt);
+                                    return;
                                 default:
                                     placement.appearance = ShapeSign { shapeChoices[(size_t) (result - firstShape)].form };
                                     safeThis->showSignEditor (std::move (placement), std::nullopt, anchor);
                                     return;
                             }
-
-                            safeThis->notifySignsChanged();
                         });
 }
 
@@ -894,14 +886,11 @@ void LanesView::showSignEditor (Sign draft, std::optional<size_t> index, juce::P
             || safeThis->sheetRevision != revision)
             return;
 
-        if (index.has_value())
-            safeThis->scoreContent.signs[*index] = std::move (sign);
-        else
-            safeThis->scoreContent.signs.push_back (std::move (sign));
-
-        safeThis->selectedSign = index.value_or (safeThis->scoreContent.signs.size() - 1);
+        const auto& current = safeThis->scoreContent;
+        const auto edited = index ? current.withSignReplaced (*index, std::move (sign)) : current.withSignAdded (std::move (sign));
+        const auto signToSelect = index.value_or (current.signs.size());
         safeThis->closeSignEditor (id);
-        safeThis->notifySignsChanged();
+        safeThis->applySignEdit (edited, signToSelect);
     };
 
     auto* editor = content.get();
