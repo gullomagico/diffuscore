@@ -760,33 +760,42 @@ juce::File getDefaultProjectPlace()
 
 void MainComponent::chooseNewProject()
 {
-    askToSaveChanges ([this] {
-        chooseFile ("New Project: its name and place", getDefaultProjectPlace(), "*",
-                    juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles,
-                    [this] (const juce::File& chosen) {
-                        auto created = OpenProject::create (projectFolderFromChoice (chosen));
+    if (isBusy())
+        return;
 
-                        if (! created.project.has_value())
-                        {
-                            showWarning ("Can't create the Project", created.refusal);
-                            return;
-                        }
+    // Asks to save only after the choice: the Score can still be edited while the file chooser is open.
+    chooseFile ("New Project: its name and place", getDefaultProjectPlace(), "*",
+                juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles,
+                [this] (const juce::File& chosen) {
+                    askToSaveChanges ([this, folder = projectFolderFromChoice (chosen)] { createProjectAt (folder); });
+                });
+}
 
-                        setProject (std::move (created.project));
-                        recordRecentProject (project->getProject().getFolder());
-                        chooseSourceFile (std::nullopt);
-                    });
-    });
+void MainComponent::createProjectAt (const juce::File& folder)
+{
+    auto created = OpenProject::create (folder);
+
+    if (! created.project.has_value())
+    {
+        showWarning ("Can't create the Project", created.refusal);
+        return;
+    }
+
+    setProject (std::move (created.project));
+    recordRecentProject (project->getProject().getFolder());
+    chooseSourceFile (std::nullopt);
 }
 
 void MainComponent::chooseProjectToOpen()
 {
-    askToSaveChanges ([this] {
-        chooseFile ("Open a Project: its folder or its project file", getDefaultProjectPlace(), "*" + projectFileExtension,
-                    juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles
-                        | juce::FileBrowserComponent::canSelectDirectories,
-                    [this] (const juce::File& chosen) { openProjectAt (chosen); });
-    });
+    if (isBusy())
+        return;
+
+    // Asks to save only after the choice, as chooseNewProject() does.
+    chooseFile ("Open a Project: its folder or its project file", getDefaultProjectPlace(), "*" + projectFileExtension,
+                juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles
+                    | juce::FileBrowserComponent::canSelectDirectories,
+                [this] (const juce::File& chosen) { askToSaveChanges ([this, chosen] { openProjectAt (chosen); }); });
 }
 
 void MainComponent::openProjectAt (const juce::File& folderOrProjectFile)
@@ -981,7 +990,11 @@ void MainComponent::chooseSaveProjectAs()
 
     chooseFile ("Save Project As: the copy's name and place", project->getProject().getFolder().getParentDirectory(), "*",
                 juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles,
-                [this] (const juce::File& chosen) { startSavingProjectAs (projectFolderFromChoice (chosen)); });
+                [this, projectFile = project->getProject().file] (const juce::File& chosen) {
+                    // Only for the same Project: another may have been opened meanwhile.
+                    if (project.has_value() && project->getProject().file == projectFile)
+                        startSavingProjectAs (projectFolderFromChoice (chosen));
+                });
 }
 
 void MainComponent::startSavingProjectAs (const juce::File& newFolder)

@@ -192,6 +192,9 @@ private:
     void chooseFile (const juce::String& title, const juce::File& startingPlace, const juce::String& wildcard, int chooserFlags,
                      std::function<void (const juce::File&)> onChosen);
     void chooseNewProject();
+    /** Creates a Project in this folder in place of the open one, then asks for its Source, or shows a message saying
+        why it can't. Unsaved changes are lost: call it through askToSaveChanges(). */
+    void createProjectAt (const juce::File& folder);
     void chooseProjectToOpen();
     /** Asks for an audio file, then adds it to the empty Project, or puts it in place of the Source replaced,
         whose own copy stays in the Sources folder: it may be the performer's only one. */
